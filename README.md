@@ -13,7 +13,7 @@ The AURA site is built with Next.js. Its admin editor, approved-member login, Po
 
 Open `http://localhost:3000` and choose **Members login**. Members can register but must be approved by the administrator before they can sign in.
 
-For Cloudflare, the site uses Workers for the Next.js runtime, Hyperdrive for PostgreSQL, and R2 for media and Next.js cache storage. Connect the GitHub repository through Workers Builds and follow [LOCAL-SETUP.md](./LOCAL-SETUP.md) before creating resources or deploying. Do not commit provider credentials.
+For Cloudflare, the site uses Workers for the Next.js runtime, Hyperdrive for PostgreSQL, and R2 for media and Next.js cache storage. In Workers Builds, use `npm run build:worker` (not `npm run build`) as the build command, then `npx wrangler deploy` as the deploy command. Follow [LOCAL-SETUP.md](./LOCAL-SETUP.md) before creating resources or deploying. Do not commit provider credentials.
 
 To bring forward existing local SQLite accounts, site content, and uploaded images, follow the migration instructions in [LOCAL-SETUP.md](./LOCAL-SETUP.md).
 
