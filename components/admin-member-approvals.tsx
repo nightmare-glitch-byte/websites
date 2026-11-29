@@ -12,6 +12,24 @@ type MemberRequest = {
   status: "pending" | "approved" | "rejected";
 };
 
+function isMemberRequest(value: unknown): value is MemberRequest {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return (
+    "id" in value && typeof value.id === "string" &&
+    "fullName" in value && typeof value.fullName === "string" &&
+    "username" in value && typeof value.username === "string" &&
+    "email" in value && typeof value.email === "string" &&
+    "createdAt" in value && typeof value.createdAt === "number" &&
+    "status" in value && ["pending", "approved", "rejected"].includes(String(value.status))
+  );
+}
+
+function getErrorMessage(body: unknown, fallback: string) {
+  return body && typeof body === "object" && "error" in body && typeof body.error === "string"
+    ? body.error
+    : fallback;
+}
+
 export function AdminMemberApprovals() {
   const [members, setMembers] = useState<MemberRequest[]>([]);
   const [error, setError] = useState("");
@@ -21,9 +39,15 @@ export function AdminMemberApprovals() {
     let active = true;
     fetch("/api/admin/members", { cache: "no-store" })
       .then(async (response) => {
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error || "Could not load member registrations.");
-        if (active) setMembers(body.members as MemberRequest[]);
+        const body: unknown = await response.json();
+        if (!response.ok) throw new Error(getErrorMessage(body, "Could not load member registrations."));
+        if (
+          !body || typeof body !== "object" || !("members" in body) ||
+          !Array.isArray(body.members) || !body.members.every(isMemberRequest)
+        ) {
+          throw new Error("The member registrations response is invalid.");
+        }
+        if (active) setMembers(body.members);
       })
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : "Could not load member registrations.");
@@ -40,8 +64,8 @@ export function AdminMemberApprovals() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: member.id, status }),
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "Could not update member approval.");
+      const body: unknown = await response.json();
+      if (!response.ok) throw new Error(getErrorMessage(body, "Could not update member approval."));
       setMembers((current) => current.map((item) => item.id === member.id ? { ...item, status } : item));
     } catch (decisionError) {
       setError(decisionError instanceof Error ? decisionError.message : "Could not update member approval.");

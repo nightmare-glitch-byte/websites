@@ -34,11 +34,27 @@ export async function PATCH(request: Request) {
   }
 
   const database = await getDatabase();
-  const result = await database.query(
-    "UPDATE users SET status = $1 WHERE id = $2 AND role = 'member' AND status = 'pending'",
-    [status, id],
-  );
-  if (!result.rowCount) return errorResponse("This member is no longer awaiting approval.", 409);
+  const connection = await database.connect();
+  try {
+    await connection.query("BEGIN");
+    const result = await connection.query(
+      "UPDATE users SET status = $1 WHERE id = $2 AND role = 'member' AND status = 'pending' RETURNING id",
+      [status, id],
+    );
+    if (!result.rowCount) {
+      await connection.query("ROLLBACK");
+      return errorResponse("This member is no longer awaiting approval.", 409);
+    }
+    if (status === "rejected") {
+      await connection.query("DELETE FROM sessions WHERE user_id = $1", [id]);
+    }
+    await connection.query("COMMIT");
+  } catch (error) {
+    await connection.query("ROLLBACK");
+    throw error;
+  } finally {
+    connection.release();
+  }
 
   return Response.json({ ok: true });
 }

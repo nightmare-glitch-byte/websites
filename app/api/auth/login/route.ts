@@ -2,9 +2,20 @@ import { createSession, setSessionCookie } from "@/lib/auth";
 import { getDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin } from "@/lib/http";
 import { verifyPassword } from "@/lib/passwords.mjs";
+import { consumeRateLimit, getClientAddress, rateLimitResponse } from "@/lib/auth-rate-limit";
+
+const MAX_AUTH_REQUEST_BYTES = 8 * 1024;
 
 export async function POST(request: Request) {
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
+
+  const clientLimit = await consumeRateLimit("login-ip", getClientAddress(request), 30, 15 * 60 * 1000);
+  if (!clientLimit.allowed) return rateLimitResponse(clientLimit.retryAfterSeconds);
+
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > MAX_AUTH_REQUEST_BYTES) {
+    return errorResponse("The sign-in request is too large.", 413);
+  }
 
   let body: unknown;
   try {
@@ -15,7 +26,14 @@ export async function POST(request: Request) {
   if (!body || typeof body !== "object") return errorResponse("Enter your username or email and password.", 400);
 
   const { identity, password } = body as Record<string, unknown>;
-  if (typeof identity !== "string" || typeof password !== "string" || !identity.trim() || !password) {
+  if (
+    typeof identity !== "string" ||
+    typeof password !== "string" ||
+    !identity.trim() ||
+    identity.length > 254 ||
+    !password ||
+    password.length > 128
+  ) {
     return errorResponse("Enter your username or email and password.", 400);
   }
 
@@ -37,6 +55,8 @@ export async function POST(request: Request) {
   const row = result.rows[0];
 
   if (!row || !(await verifyPassword(password, row.password_hash))) {
+    const identityLimit = await consumeRateLimit("login-identity", normalizedIdentity, 10, 15 * 60 * 1000);
+    if (!identityLimit.allowed) return rateLimitResponse(identityLimit.retryAfterSeconds);
     return errorResponse("The username or password is incorrect.", 401);
   }
   if (row.status === "pending") return errorResponse("Your registration is awaiting admin approval.", 403);

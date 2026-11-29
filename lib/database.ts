@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { defaultCmsContent, isCmsContent } from "@/lib/cms-content";
 import type { CmsContent } from "@/lib/cms-content";
 import { initializeDatabase } from "@/lib/database-schema.mjs";
@@ -9,12 +10,20 @@ declare global {
 }
 
 export async function getDatabase(): Promise<Pool> {
-  if (!process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is required. Configure PostgreSQL before starting the website.");
+  const connectionString =
+    process.env.DATABASE_URL ||
+    (await getCloudflareContext({ async: true })).env.HYPERDRIVE?.connectionString;
+  if (!connectionString) {
+    throw new Error("PostgreSQL is not configured. Set DATABASE_URL locally or bind Cloudflare Hyperdrive as HYPERDRIVE.");
   }
 
   if (!globalThis.auraDatabaseReady) {
-    const pool = globalThis.auraDatabase ?? new Pool({ connectionString: process.env.DATABASE_URL });
+    const pool = globalThis.auraDatabase ?? new Pool({
+      connectionString,
+      max: 5,
+      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: 30_000,
+    });
     globalThis.auraDatabase = pool;
     const ready = (async () => {
       await initializeDatabase(pool);

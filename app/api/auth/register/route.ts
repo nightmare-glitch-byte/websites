@@ -2,9 +2,20 @@ import { randomUUID } from "node:crypto";
 import { getDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin } from "@/lib/http";
 import { hashPassword } from "@/lib/passwords.mjs";
+import { consumeRateLimit, getClientAddress, rateLimitResponse } from "@/lib/auth-rate-limit";
+
+const MAX_AUTH_REQUEST_BYTES = 8 * 1024;
 
 export async function POST(request: Request) {
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
+
+  const clientLimit = await consumeRateLimit("register-ip", getClientAddress(request), 5, 60 * 60 * 1000);
+  if (!clientLimit.allowed) return rateLimitResponse(clientLimit.retryAfterSeconds);
+
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > MAX_AUTH_REQUEST_BYTES) {
+    return errorResponse("The registration request is too large.", 413);
+  }
 
   let body: unknown;
   try {

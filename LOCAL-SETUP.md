@@ -1,81 +1,80 @@
-# Self-hosted backend setup
+# Hosted backend and deployment setup
 
-The website stores accounts, approvals, sessions, and editable site content in PostgreSQL. Uploaded images live in a private S3-compatible bucket and are served through the website's authenticated media metadata. Both services can run locally with Docker Compose, and can later be moved to a self-hosted server without changing the application's storage interfaces.
+The application requires a PostgreSQL database, a private S3-compatible media bucket, and server-only credentials. Docker Desktop has been removed from the development PC; use managed services for local development and deployment.
 
-## Start the local services
+## Cloudflare deployment readiness
 
-Install Docker Desktop, then open PowerShell in the project directory:
+The app is full-stack: it needs server-side route handlers for authentication, member approvals, CMS writes, and image uploads. Cloudflare Pages is not the deployment target for these features; Cloudflare recommends Workers for full-stack Next.js. This repository is configured for Workers with the OpenNext adapter.
+
+This existing Next.js project uses OpenNext to keep its Next.js runtime on Workers. Cloudflare recommends vinext for new projects; its current OpenNext adapter supports this project's Next.js 16 version. The code/configuration is prepared, but deployment still requires account-specific setup:
+
+- Create a PostgreSQL database and a Cloudflare Hyperdrive configuration; replace the placeholder Hyperdrive ID in `wrangler.jsonc`.
+- Create private R2 buckets named `aura-media` and `aura-next-cache`, and create R2 S3 API credentials with access to the media bucket.
+- Add `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `AUTH_RATE_LIMIT_SECRET` as Worker runtime settings/secrets. Do not put credentials in GitHub or source files.
+- Set the R2 media bucket CORS policy to allow `PUT` from the exact production site origin with the `Content-Type` request header.
+- Connect the GitHub repository using Cloudflare Workers Builds; set the build command to `npx opennextjs-cloudflare build` and the deploy command to `npx wrangler deploy`.
+- Validate the current Cache Components/PPR behavior in the Workers runtime; OpenNext reports that Cache Components are not fully supported on Cloudflare yet.
+- Initialize the production database and create the first administrator, then test login, approval, content edits, upload/read, and persistence after redeployment.
+
+Until these resources, secrets, and production-origin CORS policy exist, a live deployment and production storage checks cannot be completed. Pages static export would remove the server features listed above.
+
+Official references: [Next.js on Cloudflare Workers](https://developers.cloudflare.com/workers/framework-guides/web-apps/opennext/), [OpenNext setup](https://opennext.js.org/cloudflare/get-started), [Hyperdrive with node-postgres](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/node-postgres/), [R2 S3 presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/), [R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/), and [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/).
+
+## Configure Cloudflare resources
+
+1. Create or choose a PostgreSQL database supported by Cloudflare Hyperdrive. Create a Hyperdrive configuration for it and copy its ID into `wrangler.jsonc` in place of `00000000000000000000000000000000`.
+2. Create the private R2 media bucket `aura-media` and the separate Next.js cache bucket `aura-next-cache`. The cache bucket is only for generated cache data; do not store user uploads there.
+3. Create R2 S3 API credentials and use `https://<account-id>.r2.cloudflarestorage.com` as `S3_ENDPOINT`, with region `auto`. Configure the R2 token for the media bucket and retain the access key pair privately.
+4. Configure the `aura-media` bucket CORS policy for the exact production origin, method `PUT`, and header `Content-Type`. Add localhost origins only for development.
+5. For local Node.js development and the admin/migration scripts, copy `.env.example` to `.env.local` and set `DATABASE_URL`, the R2 endpoint/credentials, and `AUTH_RATE_LIMIT_SECRET`. The Worker reads the production database connection from the `HYPERDRIVE` binding.
+6. Copy `.dev.vars.example` to `.dev.vars` for OpenNext local preview and set its Hyperdrive local connection string to the same local PostgreSQL database. Keep `.dev.vars` and `.env.local` private; both are ignored by Git.
+7. In the Worker’s production settings, add `S3_ENDPOINT` as a variable and add `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `AUTH_RATE_LIMIT_SECRET` as secrets. The repository config sets `S3_REGION=auto`, `S3_BUCKET=aura-media`, and path-style addressing.
+
+Generate a rate-limit secret locally:
 
 ```powershell
-Copy-Item .env.example .env
-Copy-Item .env.example .env.local
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Edit **both** files and replace the example PostgreSQL and MinIO passwords with the same strong, unique values. Keep both files private; they are ignored by Git. Then start PostgreSQL and MinIO:
+Do not commit `.env.local`. The `DATABASE_URL` and S3 credentials must never use a `NEXT_PUBLIC_` prefix or be sent to client-side code.
+
+## Run locally without Docker
+
+After `.env.local` is configured and reachable:
 
 ```powershell
-docker compose up -d
 npm install
-```
-
-The Compose configuration binds PostgreSQL and MinIO to loopback only and persists their data in Docker volumes. The MinIO bucket is private; the site API streams uploaded images to visitors.
-
-Create the first admin account in an interactive terminal and start the app:
-
-```powershell
 npm run admin:create
 npm run dev
 ```
 
-The setup command prompts for a username and password and stores only a salted scrypt hash. There is no default admin credential. It refuses to create a second administrator. Sign in at `/login`, then use the admin dashboard to approve members and edit site content. New member registrations remain blocked until approved.
+The first-admin command prompts for a username and hidden password, stores a salted scrypt hash, and refuses to create a second administrator. Sign in at `http://localhost:3000/login`. Members can register, but the admin must approve each account before login works.
 
-## Migrate the existing local database
+If a local SQLite database exists under `.aura-data/aura.sqlite`, use `npm run backend:migrate-local` **before** creating an admin or writing content to the hosted database. The importer refuses a non-empty target, copies users/sessions/content/media and image objects, and leaves the source directory unchanged. The current machine had no legacy SQLite database or uploaded user media when Docker was removed, so there is currently nothing to migrate.
 
-If you already have `.aura-data/aura.sqlite` and local uploads, stop the running Next.js server. Configure `.env.local` as above, start the Compose services, and migrate **before** starting the website or creating an administrator:
+## Deploy from GitHub to Cloudflare Workers
 
-```powershell
-npm run backend:migrate-local
-```
+1. In Cloudflare, create a Worker and connect the GitHub repository through **Workers Builds**. Use the repository root as the project root.
+2. Set the build command to `npx opennextjs-cloudflare build` and the deploy command to `npx wrangler deploy`. `npm run preview` builds and runs the app locally in the Workers runtime; `npm run deploy` is for trusted local CLI deployments.
+3. Confirm the `wrangler.jsonc` bindings point to the real Hyperdrive ID and the existing `aura-next-cache` R2 bucket. Configure the production Worker variables and secrets listed above. Use separate non-production resources for preview branches.
+4. From a trusted local terminal, set `.env.local` to the production database and run `npm run admin:create` once. The command initializes tables and prompts for the initial administrator; never commit production values.
+5. Deploy from the connected GitHub branch and verify login, member approval, CMS changes, image upload/read, data persistence through a redeployment, and database/bucket backups.
 
-The importer copies existing accounts, password hashes, sessions, site content, and image files into PostgreSQL and the S3-compatible bucket. Existing users keep their passwords. The importer refuses a non-empty target database so it cannot silently overwrite or mix unrelated data; use a fresh database for migration. It does not delete or modify `.aura-data`; retain a backup until you have checked the migrated website.
+Only configure the production HSTS header after the public domain is served over HTTPS. Store production credentials in Cloudflare Worker settings/secrets, not in GitHub source.
 
-If you have no previous SQLite data, skip migration. The site initializes its default content when first used; create the initial admin with `npm run admin:create`.
+## Image uploads and R2 CORS
 
-## Configuration
+The upload flow requests a five-minute, one-object presigned URL from the Worker, sends the image directly from the browser to the private R2 bucket, then verifies object size, MIME metadata, and file signature before recording it in PostgreSQL. This keeps image bytes out of the Worker request. R2 CORS must permit `PUT` with `Content-Type` from the exact site origin. Never put S3 access keys in browser code; only the short-lived signed URL is returned to the browser.
 
-Next.js reads `.env.local`; Docker Compose reads `.env`. Both files need matching values:
+## Security, operations, backups
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string |
-| `S3_ENDPOINT` | S3-compatible API endpoint; omit for AWS S3 |
-| `S3_REGION` | Storage region |
-| `S3_BUCKET` | Private bucket for uploads |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Storage credentials |
-| `S3_FORCE_PATH_STYLE` | Set `true` for MinIO and most self-hosted S3 services |
+- Use a private database, private bucket, HTTPS, strong unique secrets, least-privilege storage keys, and separated production/preview data.
+- Login requests are limited to 30 per client address per 15 minutes and 10 failed attempts per identity per 15 minutes; registration is limited to 5 per address per hour. On a reverse-proxied server, trust only forwarding headers set by the hosting proxy.
+- The site sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`. Production responses include a one-year HSTS header.
+- Configure scheduled PostgreSQL backups and separately back up the object bucket. Test restoring both together; database backups alone do not contain image bytes.
+- Configure monitoring, alerting, deployment rollback, access review, and a periodic dependency/security review. Add email verification, password recovery, and optional admin MFA before a broad public launch.
+- Verify the latest provider pricing/limits and applicable data-privacy requirements before publishing.
 
-The local example values are only for loopback development. For a self-hosted deployment, configure the same variables in the app's private runtime environment, use a private PostgreSQL service and private bucket, rotate all example credentials, configure HTTPS, and do not expose the database or object-store ports publicly. The app server must be able to reach both services. Do not use these local development credentials on a public server.
+## Current status
 
-The administrator bootstrap script and migration command use the same `DATABASE_URL` and S3 settings as the running app. Ensure those variables are available in the terminal where you run the commands.
-
-## Backups and restore
-
-Back up PostgreSQL and object storage independently. For example, export a PostgreSQL dump:
-
-```powershell
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > aura-backup.sql
-```
-
-Use an S3-compatible backup tool such as MinIO Client (`mc`) or your storage provider's backup/snapshot feature to copy the full `aura-media` bucket to a separate location. Keep database and bucket backups together and test restores periodically. Docker volumes are persistence across restarts, not backups.
-
-To restore the SQL dump into an empty database:
-
-```powershell
-Get-Content -Raw aura-backup.sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-```
-
-Restore the matching bucket backup with the backup tool or storage provider before starting the app.
-
-## Hosting and security notes
-
-The backend can support multiple app processes when they share the same PostgreSQL database and S3-compatible storage. Before exposing it publicly, deploy behind HTTPS, set strong secrets and private network rules, configure storage/database backups and monitoring, and review rate limiting, account recovery, and operational access. Member dashboards remain placeholders; this backend provides registration, approval, login, and content management rather than department-specific task systems.
+Application lint, TypeScript, and the standard Next.js production build pass locally. OpenNext's adapter bundle cannot finish on this Windows setup: its traced-dependency step requires creating symlinks, and Windows returned `EPERM`; the OpenNext docs recommend Linux/WSL CI for Windows projects. The connected Workers Build should run the adapter build on Linux before production deployment. PostgreSQL and S3-compatible storage were previously tested locally, including rate limits and media persistence. Cloudflare Workers runtime preview, live R2 browser uploads, production-origin CORS, and post-deployment persistence must still be verified after creating the Cloudflare resources. No Cloudflare account resources or production credentials are configured in this repository. There is no current admin account and no known legacy SQLite dataset.

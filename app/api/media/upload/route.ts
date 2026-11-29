@@ -1,29 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getObjectStorage } from "@/lib/object-storage";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const UPLOAD_URL_LIFETIME_SECONDS = 300;
+const IMAGE_FORMATS = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+} as const;
 
-function detectImage(buffer: Buffer) {
-  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
-    return { extension: "png", mimeType: "image/png" };
-  }
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return { extension: "jpg", mimeType: "image/jpeg" };
-  }
-  if (
-    buffer.length >= 12 &&
-    buffer.toString("ascii", 0, 4) === "RIFF" &&
-    buffer.toString("ascii", 8, 12) === "WEBP"
-  ) {
-    return { extension: "webp", mimeType: "image/webp" };
-  }
-  if (buffer.length >= 6 && ["GIF87a", "GIF89a"].includes(buffer.toString("ascii", 0, 6))) {
-    return { extension: "gif", mimeType: "image/gif" };
-  }
-  return null;
+function isImageMimeType(value: unknown): value is keyof typeof IMAGE_FORMATS {
+  return typeof value === "string" && Object.hasOwn(IMAGE_FORMATS, value);
 }
 
 export async function POST(request: Request) {
@@ -32,50 +24,62 @@ export async function POST(request: Request) {
   if (!user) return errorResponse("Administrator login is required to upload images.", 401);
 
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > MAX_IMAGE_SIZE + 64 * 1024) {
-    return errorResponse("Choose an image no larger than 10 MB.", 413);
-  }
+  if (contentLength > 4 * 1024) return errorResponse("The upload request is too large.", 413);
 
-  let formData: FormData;
+  let body: unknown;
   try {
-    formData = await request.formData();
+    body = await request.json();
   } catch {
-    return errorResponse("Choose an image file to upload.", 400);
+    return errorResponse("The upload request is invalid.", 400);
   }
+  if (!body || typeof body !== "object") return errorResponse("The upload request is invalid.", 400);
 
-  const image = formData.get("image");
-  if (!(image instanceof File) || image.size === 0) return errorResponse("Choose an image file to upload.", 400);
-  if (image.size > MAX_IMAGE_SIZE) return errorResponse("Choose an image no larger than 10 MB.", 413);
+  const { mimeType, size } = body as Record<string, unknown>;
+  if (!isImageMimeType(mimeType) || typeof size !== "number" || !Number.isSafeInteger(size)) {
+    return errorResponse("Choose a PNG, JPEG, WebP, or GIF image.", 415);
+  }
+  if (size < 1 || size > MAX_IMAGE_SIZE) return errorResponse("Choose an image no larger than 10 MB.", 413);
 
-  const buffer = Buffer.from(await image.arrayBuffer());
-  const format = detectImage(buffer);
-  if (!format) return errorResponse("Use a valid PNG, JPEG, WebP, or GIF image.", 415);
+  const database = await getDatabase();
+  const { client, bucket } = getObjectStorage();
+  const now = Date.now();
+  const expired = await database.query<{ id: string; filename: string }>(
+    "SELECT id, filename FROM pending_media_uploads WHERE expires_at <= $1 ORDER BY expires_at LIMIT 100",
+    [now],
+  );
+  for (const pending of expired.rows) {
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `uploads/${pending.filename}` }));
+  }
+  if (expired.rowCount) {
+    await database.query(
+      "DELETE FROM pending_media_uploads WHERE id = ANY($1::text[])",
+      [expired.rows.map((pending) => pending.id)],
+    );
+  }
 
   const id = randomUUID();
-  const filename = `${id}.${format.extension}`;
-  const key = `uploads/${filename}`;
-  const { client, bucket } = getObjectStorage();
-  await client.send(new PutObjectCommand({
-    Bucket: bucket,
-    Key: key,
-    Body: buffer,
-    ContentLength: buffer.length,
-    ContentType: format.mimeType,
-  }));
-  try {
-    const database = await getDatabase();
-    await database.query(
-      "INSERT INTO media (id, filename, mime_type, size_bytes, created_at) VALUES ($1, $2, $3, $4, $5)",
-      [id, filename, format.mimeType, buffer.length, Date.now()],
-    );
-  } catch (error) {
-    try {
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    } catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], "Unable to save media metadata or clean up its uploaded object.");
-    }
-    throw error;
-  }
+  const filename = `${id}.${IMAGE_FORMATS[mimeType]}`;
+  const uploadUrl = await getSignedUrl(
+    client,
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: `uploads/${filename}`,
+      ContentType: mimeType,
+    }),
+    { expiresIn: UPLOAD_URL_LIFETIME_SECONDS },
+  );
 
-  return Response.json({ id, url: `/api/media/${id}`, mimeType: format.mimeType });
+  await database.query(
+    `INSERT INTO pending_media_uploads
+       (id, user_id, filename, mime_type, size_bytes, created_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, user.id, filename, mimeType, size, now, now + UPLOAD_URL_LIFETIME_SECONDS * 1000],
+  );
+
+  return Response.json({
+    id,
+    uploadUrl,
+    headers: { "Content-Type": mimeType },
+    expiresIn: UPLOAD_URL_LIFETIME_SECONDS,
+  }, { headers: { "Cache-Control": "no-store" } });
 }

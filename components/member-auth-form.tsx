@@ -7,6 +7,10 @@ import { ArrowRight, LockKeyhole, ShieldCheck } from "lucide-react";
 
 type Mode = "login" | "register";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
 export function MemberAuthForm() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("login");
@@ -44,15 +48,25 @@ export function MemberAuthForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+      const result: unknown = await response.json();
+      const body = isRecord(result) ? result : {};
+      if (!response.ok) {
+        throw new Error(typeof body.error === "string" ? body.error : "The request could not be completed.");
+      }
       if (mode === "register") {
-        setMessage(result.message);
+        if (typeof body.message !== "string") throw new Error("The registration response is invalid.");
+        setMessage(body.message);
         form.reset();
         return;
       }
 
-      router.replace(result.user.role === "admin" ? "/admin/dashboard" : "/member/dashboard");
+      if (
+        !isRecord(body.user) ||
+        (body.user.role !== "admin" && body.user.role !== "member")
+      ) {
+        throw new Error("The sign-in response is invalid.");
+      }
+      router.replace(body.user.role === "admin" ? "/admin/dashboard" : "/member/dashboard");
       router.refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "The request could not be completed.");
@@ -133,7 +147,7 @@ export function MemberAuthForm() {
               First-time local setup: create the administrator account from a terminal with <code>npm run admin:create</code>.
             </p>
           ) : null}
-          <p className="inline-flex items-center gap-2 text-xs text-slate-400"><ShieldCheck size={14} /> Accounts are stored in this website&apos;s local database.</p>
+          <p className="inline-flex items-center gap-2 text-xs text-slate-400"><ShieldCheck size={14} /> Accounts are stored securely in the website database.</p>
         </form>
       </div>
     </main>

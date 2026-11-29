@@ -15,7 +15,7 @@ export function getObjectStorage() {
   const client = globalThis.auraS3Client ?? new S3Client({
     region: process.env.S3_REGION || "us-east-1",
     endpoint: process.env.S3_ENDPOINT || undefined,
-    forcePathStyle: process.env.S3_FORCE_PATH_STYLE !== "false",
+    forcePathStyle: String(process.env.S3_FORCE_PATH_STYLE) !== "false",
     credentials: { accessKeyId, secretAccessKey },
   });
   globalThis.auraS3Client = client;

@@ -22,6 +22,7 @@ export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
   const createdAt = Date.now();
   const database = await getDatabase();
+  await database.query("DELETE FROM sessions WHERE expires_at <= $1", [createdAt]);
   await database.query(
     "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)",
     [hashToken(token), userId, createdAt + SESSION_LIFETIME_MS, createdAt],

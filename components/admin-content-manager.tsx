@@ -120,12 +120,12 @@ function CollectionEditor({
         setMessage("Unable to save. See the error above and try again.");
         return;
       }
-      setMessage("Changes saved to the local database and published on the site.");
+      setMessage("Changes saved to the database and published on the site.");
       setEditingId(editingId);
       if (!editingId) setDraft(makeBlankRecord(fields));
     } catch (error) {
       console.error("Unable to save AURA content.", error);
-      setMessage(error instanceof Error ? error.message : "Could not save changes to the local database.");
+      setMessage(error instanceof Error ? error.message : "Could not save changes to the database.");
     } finally {
       setBusy(false);
     }
@@ -206,7 +206,7 @@ function CollectionEditor({
             )}
             {field.key === "image" ? (
               <span className="mt-2 flex flex-wrap items-center gap-3">
-                <span className="text-xs text-slate-400">Choose a PNG, JPEG, WebP, or GIF up to 10 MB. Files are stored on this server.</span>
+                <span className="text-xs text-slate-400">Choose a PNG, JPEG, WebP, or GIF up to 10 MB. Images upload directly to private storage.</span>
                 <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs text-white">
                   <ImagePlus size={14} />
                   Choose image
@@ -220,26 +220,63 @@ function CollectionEditor({
                       const input = event.currentTarget;
                       const file = input.files?.[0];
                       if (!file) return;
-                      if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+                      if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || file.size > 10 * 1024 * 1024) {
                         setMessage("Choose a PNG, JPEG, WebP, or GIF image no larger than 10 MB.");
                         input.value = "";
                         return;
                       }
                       setBusy(true);
                       try {
-                        const formData = new FormData();
-                        formData.set("image", file);
-                        const response = await fetch("/api/media/upload", { method: "POST", body: formData });
-                        const body: unknown = await response.json();
-                        if (!response.ok) {
-                          const errorMessage = body && typeof body === "object" && "error" in body ? String(body.error) : "Could not upload this image.";
+                        const prepareResponse = await fetch("/api/media/upload", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ mimeType: file.type, size: file.size }),
+                        });
+                        const prepareBody: unknown = await prepareResponse.json();
+                        if (!prepareResponse.ok) {
+                          const errorMessage = prepareBody && typeof prepareBody === "object" && "error" in prepareBody ? String(prepareBody.error) : "Could not prepare this image upload.";
                           throw new Error(errorMessage);
                         }
-                        if (!body || typeof body !== "object" || !("url" in body) || typeof body.url !== "string") {
-                          throw new Error("The server returned an invalid image upload response.");
+                        if (
+                          !prepareBody ||
+                          typeof prepareBody !== "object" ||
+                          !("id" in prepareBody) ||
+                          typeof prepareBody.id !== "string" ||
+                          !("uploadUrl" in prepareBody) ||
+                          typeof prepareBody.uploadUrl !== "string" ||
+                          !("headers" in prepareBody) ||
+                          !prepareBody.headers ||
+                          typeof prepareBody.headers !== "object" ||
+                          !("Content-Type" in prepareBody.headers) ||
+                          typeof prepareBody.headers["Content-Type"] !== "string"
+                        ) {
+                          throw new Error("The server returned an invalid image upload authorization.");
                         }
-                        updateField(field.key, body.url);
-                        setMessage("Image uploaded to local storage. Save the item to publish it.");
+
+                        const storageResponse = await fetch(prepareBody.uploadUrl, {
+                          method: "PUT",
+                          headers: { "Content-Type": prepareBody.headers["Content-Type"] },
+                          body: file,
+                        });
+                        if (!storageResponse.ok) {
+                          throw new Error("The image could not be uploaded to storage. Check the bucket's allowed origins and try again.");
+                        }
+
+                        const completeResponse = await fetch("/api/media/complete", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ id: prepareBody.id }),
+                        });
+                        const completeBody: unknown = await completeResponse.json();
+                        if (!completeResponse.ok) {
+                          const errorMessage = completeBody && typeof completeBody === "object" && "error" in completeBody ? String(completeBody.error) : "Could not finish registering this image.";
+                          throw new Error(errorMessage);
+                        }
+                        if (!completeBody || typeof completeBody !== "object" || !("url" in completeBody) || typeof completeBody.url !== "string") {
+                          throw new Error("The server returned an invalid completed image response.");
+                        }
+                        updateField(field.key, completeBody.url);
+                        setMessage("Image uploaded to private storage. Save the item to publish it.");
                       } catch (error) {
                         console.error("Unable to upload image.", error);
                         setMessage(error instanceof Error ? error.message : "Could not upload this image.");
@@ -281,7 +318,7 @@ function AboutEditor({ values, onSave }: { values: Record<string, string>; onSav
       onSubmit={async (event) => {
         event.preventDefault();
         try {
-          setMessage(await onSave(draft) ? "AURA copy saved to the local database." : "Unable to save. See the error above and try again.");
+          setMessage(await onSave(draft) ? "AURA copy saved to the database." : "Unable to save. See the error above and try again.");
         } catch (error) {
           setMessage(error instanceof Error ? error.message : "Could not save AURA copy.");
         }
@@ -327,7 +364,7 @@ export function AdminContentManager() {
       return true;
     } catch (error) {
       console.error("Unable to save AURA content.", error);
-      setSaveError(error instanceof Error ? error.message : "Could not save changes to the local database.");
+      setSaveError(error instanceof Error ? error.message : "Could not save changes to the database.");
       return false;
     }
   };
@@ -338,7 +375,7 @@ export function AdminContentManager() {
       setSaveError("");
     } catch (error) {
       console.error("Unable to delete AURA content.", error);
-      setSaveError(error instanceof Error ? error.message : "Could not save this deletion to the local database.");
+      setSaveError(error instanceof Error ? error.message : "Could not save this deletion to the database.");
       throw error;
     }
   };
@@ -358,10 +395,10 @@ export function AdminContentManager() {
       await saveContent({ ...content, galleryCategories: [...content.galleryCategories, name] });
       setCategoryName("");
       setSaveError("");
-      setCategoryMessage("Category added to the local database.");
+      setCategoryMessage("Category added to the database.");
     } catch (error) {
       console.error("Unable to save gallery category.", error);
-      setSaveError(error instanceof Error ? error.message : "Could not save this category to the local database.");
+      setSaveError(error instanceof Error ? error.message : "Could not save this category to the database.");
       setCategoryMessage("Could not save this category.");
     }
   };
@@ -377,7 +414,7 @@ export function AdminContentManager() {
   const activeCollection = collectionsByPanel[panel];
 
   if (!loaded) {
-    return <section className="mt-10 rounded-[30px] border border-white/10 bg-[#091b2a] p-7 text-slate-300">Loading local website content…</section>;
+    return <section className="mt-10 rounded-[30px] border border-white/10 bg-[#091b2a] p-7 text-slate-300">Loading website content…</section>;
   }
 
   return (
@@ -386,9 +423,9 @@ export function AdminContentManager() {
         <div>
           <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Website content</div>
           <h2 className="mt-2 text-2xl font-black text-white">Manage the public pages</h2>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">Saved changes are written to the local database and appear on the public website.</p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">Saved changes are written to the database and appear on the public website.</p>
         </div>
-        <span className="rounded-full border border-emerald-300/20 bg-emerald-200/10 px-3 py-2 text-xs font-semibold text-emerald-100">Local database · administrator access</span>
+        <span className="rounded-full border border-emerald-300/20 bg-emerald-200/10 px-3 py-2 text-xs font-semibold text-emerald-100">Persistent database · administrator access</span>
       </div>
 
       {storageError || saveError ? <p role="alert" className="mb-4 rounded-xl border border-red-300/20 bg-red-300/10 p-3 text-sm text-red-200">{storageError || saveError}</p> : null}
