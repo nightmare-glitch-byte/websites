@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "aura-website",
+  "name": "aura",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
@@ -11,7 +11,7 @@
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
-      "service": "aura-website"
+      "service": "aura"
     }
   ],
   "hyperdrive": [
