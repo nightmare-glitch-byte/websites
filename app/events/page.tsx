@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useCmsContent } from "@/components/use-cms-content";
+import { getEventGalleryItems } from "@/lib/cms-content";
 
 export default function EventsPage() {
   const { content } = useCmsContent();
@@ -18,10 +19,9 @@ export default function EventsPage() {
 
       <section className="space-y-6">
         {content.events.map((event) => {
-          const galleryFolder = event.galleryFolder?.trim();
-          const galleryPhotoCount = galleryFolder
-            ? content.galleryItems.filter((item) => item.category === galleryFolder).length
-            : 0;
+          const galleryPhotoCount = getEventGalleryItems(event, content.events, content.galleryItems)
+            .filter((item) => Boolean(item.image))
+            .length;
 
           return (
             <div key={event.id} className="rounded-[30px] border border-white/10 bg-white/5 p-6 lg:p-8">
@@ -35,15 +35,13 @@ export default function EventsPage() {
                 <div>
                   <h2 className="text-2xl font-black text-white">{event.title}</h2>
                   <p className="mt-3 text-base leading-7 text-slate-200">{event.summary}</p>
-                  {galleryFolder ? (
-                    <Link
-                      href={`/gallery?category=${encodeURIComponent(galleryFolder)}`}
-                      className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#8feaf0] hover:text-white"
-                    >
-                      View event gallery · {galleryPhotoCount} {galleryPhotoCount === 1 ? "photo" : "photos"}
-                      <ArrowRight size={16} />
-                    </Link>
-                  ) : null}
+                  <Link
+                    href={`/gallery?event=${encodeURIComponent(event.id)}`}
+                    className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#8feaf0] hover:text-white"
+                  >
+                    Open event album · {galleryPhotoCount} {galleryPhotoCount === 1 ? "photo" : "photos"}
+                    <ArrowRight size={16} />
+                  </Link>
                 </div>
               </div>
             </div>

@@ -1,6 +1,6 @@
 import { readCmsContent, writeCmsContent } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser, validateCmsPayload } from "@/lib/http";
-import { isCmsContent } from "@/lib/cms-content";
+import { getEventGalleryItems, isCmsContent } from "@/lib/cms-content";
 
 export async function GET() {
   return Response.json(
@@ -40,6 +40,20 @@ export async function PUT(request: Request) {
     )
   ) {
     return errorResponse("Upload images using the admin editor before saving them.", 400);
+  }
+  if (content.events.some((event) => event.galleryCoverImage && !validImagePath(event.galleryCoverImage))) {
+    return errorResponse("Upload the album cover using the admin editor before saving it.", 400);
+  }
+  if (
+    content.events.some(
+      (event) =>
+        event.galleryCoverImage &&
+        !getEventGalleryItems(event, content.events, content.galleryItems).some(
+          (item) => item.image === event.galleryCoverImage,
+        ),
+    )
+  ) {
+    return errorResponse("Choose an album cover from that event’s uploaded photos.", 400);
   }
 
   const saved = await writeCmsContent(content);

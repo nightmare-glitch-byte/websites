@@ -9,7 +9,7 @@ export default function GalleryPage() {
           AURA in motion.
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-200">
-          Explore posters, banners, workshop moments, leadership moments, and event snapshots from AURA’s evolving journey.
+          Explore event albums, open a collection to see its photos, and relive the moments from AURA’s journey.
         </p>
       </section>
 

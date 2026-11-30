@@ -2,7 +2,8 @@
 
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
-import { type CmsRecord } from "@/lib/cms-content";
+import Image from "next/image";
+import { getEventGalleryItems, type CmsRecord } from "@/lib/cms-content";
 import { useCmsContent } from "@/components/use-cms-content";
 
 type CollectionKey = "galleryItems" | "events" | "departments" | "aurathonEditions" | "team";
@@ -64,15 +65,93 @@ const collectionLabels: Record<CollectionKey, string> = {
 const panelNames = ["1. Add event", "2. Add photos", "Departments", "AURATHON editions", "AURA copy", "Team"] as const;
 type PanelName = (typeof panelNames)[number];
 
+const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+const TARGET_COMPRESSED_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_SOURCE_IMAGE_SIZE_BYTES = 50 * 1024 * 1024;
+const MAX_COMPRESSED_IMAGE_DIMENSION = 4096;
+
 function makeBlankRecord(fields: EditorField[]): CmsRecord {
   return Object.fromEntries([["id", ""], ...fields.map(({ key }) => [key, ""])]) as CmsRecord;
 }
 
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("The browser could not compress this image."));
+    }, type, quality);
+  });
+}
+
+async function compressImageIfNeeded(file: File) {
+  if (file.size <= MAX_UPLOAD_SIZE_BYTES) return file;
+  if (file.size > MAX_SOURCE_IMAGE_SIZE_BYTES) {
+    throw new Error("Choose an image smaller than 50 MB before compression.");
+  }
+  if (file.type === "image/gif") {
+    throw new Error("Animated GIFs over 10 MB cannot be compressed without losing animation. Choose a smaller GIF.");
+  }
+
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error("The selected image could not be decoded for compression.");
+  }
+
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    throw new Error("The browser could not start image compression.");
+  }
+
+  const maxDimension = Math.max(bitmap.width, bitmap.height);
+  let scale = Math.min(1, MAX_COMPRESSED_IMAGE_DIMENSION / maxDimension);
+  const outputType = file.type === "image/png" ? "image/webp" : file.type;
+  const qualities = [0.9, 0.86, 0.82, 0.78];
+
+  try {
+    for (let resizeAttempt = 0; resizeAttempt < 9; resizeAttempt += 1) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of qualities) {
+        const blob = await canvasToBlob(canvas, outputType, quality);
+        if (blob.size <= TARGET_COMPRESSED_SIZE_BYTES) {
+          const extensionByType: Record<string, string> = {
+            "image/jpeg": "jpg",
+            "image/png": "png",
+            "image/webp": "webp",
+          };
+          const extension = extensionByType[blob.type];
+          if (!extension) throw new Error("The browser returned an unsupported compressed image format.");
+          const name = file.name.replace(/\.[^.]+$/, "");
+          return new File([blob], `${name}.${extension}`, {
+            type: blob.type,
+            lastModified: file.lastModified,
+          });
+        }
+      }
+
+      scale *= 0.9;
+    }
+  } finally {
+    bitmap.close();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  throw new Error("This image could not be compressed to 5 MB. Try a smaller image.");
+}
+
 async function uploadImage(file: File) {
+  const uploadFile = await compressImageIfNeeded(file);
   const prepareResponse = await fetch("/api/media/upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mimeType: file.type, size: file.size }),
+    body: JSON.stringify({ mimeType: uploadFile.type, size: uploadFile.size }),
   });
   const prepareBody: unknown = await prepareResponse.json();
   if (!prepareResponse.ok) {
@@ -100,7 +179,7 @@ async function uploadImage(file: File) {
   const storageResponse = await fetch(prepareBody.uploadUrl, {
     method: "PUT",
     headers: { "Content-Type": prepareBody.headers["Content-Type"] },
-    body: file,
+    body: uploadFile,
   });
   if (!storageResponse.ok) {
     throw new Error("The image could not be uploaded to storage. Check the bucket's allowed origins and try again.");
@@ -274,7 +353,7 @@ function CollectionEditor({
               <div>
                 <div className="text-sm font-medium text-slate-300">{field.label}</div>
                 <span className="mt-2 flex flex-wrap items-center gap-3">
-                <span className="text-xs text-slate-400">Choose a PNG, JPEG, WebP, or GIF up to 10 MB. Images upload directly to private storage.</span>
+                <span className="text-xs text-slate-400">Choose a PNG, JPEG, WebP, or GIF up to 50 MB. Images over 10 MB are compressed before upload.</span>
                 <button
                   type="button"
                   disabled={busy}
@@ -294,12 +373,17 @@ function CollectionEditor({
                     const input = event.currentTarget;
                     const file = input.files?.[0];
                     if (!file) return;
-                    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || file.size > 10 * 1024 * 1024) {
-                      setMessage("Choose a PNG, JPEG, WebP, or GIF image no larger than 10 MB.");
+                    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || file.size > MAX_SOURCE_IMAGE_SIZE_BYTES) {
+                      setMessage("Choose a PNG, JPEG, WebP, or GIF image no larger than 50 MB.");
                       input.value = "";
                       return;
                     }
                     setBusy(true);
+                    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+                      setMessage(file.type === "image/gif"
+                        ? "Large GIFs cannot be compressed without losing animation."
+                        : "Compressing this image to about 5 MB…");
+                    }
                     try {
                       const uploaded = await uploadImage(file);
                       updateField(field.key, uploaded.url);
@@ -465,6 +549,7 @@ export function AdminContentManager() {
   const [uploadError, setUploadError] = useState("");
   const [uploadProgress, setUploadProgress] = useState("");
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [coverSaving, setCoverSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
@@ -474,6 +559,8 @@ export function AdminContentManager() {
     const existingRecord = exists ? items.find((item) => item.id === record.id) : undefined;
     let updatedRecord = record;
     let updatedCategories = content.galleryCategories;
+    let updatedGalleryItems = content.galleryItems;
+    let updatedEvents = content.events;
     if (collection === "events") {
       const requestedFolder = record.galleryFolder?.trim() || existingRecord?.galleryFolder?.trim();
       const folderIsUsedByAnotherEvent = requestedFolder
@@ -486,19 +573,45 @@ export function AdminContentManager() {
       const folder = requestedFolder && !folderIsUsedByAnotherEvent
         ? updatedCategories.find((category) => category.toLowerCase() === requestedFolder.toLowerCase()) || requestedFolder
         : getUniqueEventFolder(record.title, updatedCategories, content.events, record.id);
-      updatedRecord = { ...record, galleryFolder: folder };
+      updatedRecord = {
+        ...record,
+        galleryFolder: folder,
+        galleryCoverImage: record.galleryCoverImage ?? existingRecord?.galleryCoverImage ?? "",
+      };
+      const previousAlbumPhotos = existingRecord
+        ? getEventGalleryItems(existingRecord, content.events, content.galleryItems)
+        : [];
+      if (existingRecord?.galleryFolder?.trim().toLowerCase() !== folder.toLowerCase()) {
+        const previousAlbumPhotoIds = new Set(previousAlbumPhotos.map((photo) => photo.id));
+        updatedGalleryItems = content.galleryItems.map((photo) =>
+          previousAlbumPhotoIds.has(photo.id) ? { ...photo, category: folder } : photo,
+        );
+      }
       if (!updatedCategories.some((category) => category.toLowerCase() === folder.toLowerCase())) {
         updatedCategories = [...updatedCategories, folder];
       }
+    }
+    const updatedCollectionRecords = exists
+      ? items.map((item) => item.id === updatedRecord.id ? updatedRecord : item)
+      : [...items, updatedRecord];
+    if (collection === "events") updatedEvents = updatedCollectionRecords;
+    if (
+      collection === "galleryItems" &&
+      existingRecord &&
+      (existingRecord.image !== record.image || existingRecord.category !== record.category)
+    ) {
+      updatedEvents = content.events.map((event) =>
+        event.galleryCoverImage === existingRecord.image ? { ...event, galleryCoverImage: "" } : event,
+      );
     }
 
     try {
       await saveContent({
         ...content,
         galleryCategories: updatedCategories,
-        [collection]: exists
-          ? items.map((item) => item.id === updatedRecord.id ? updatedRecord : item)
-          : [...items, updatedRecord],
+        galleryItems: collection === "galleryItems" ? updatedCollectionRecords : updatedGalleryItems,
+        events: updatedEvents,
+        [collection]: updatedCollectionRecords,
       });
       if (collection === "events") {
         setSelectedEventId(updatedRecord.id);
@@ -515,7 +628,19 @@ export function AdminContentManager() {
 
   const removeRecord = async (collection: CollectionKey, id: string) => {
     try {
-      await saveContent({ ...content, [collection]: content[collection].filter((item) => item.id !== id) });
+      const removedItem = collection === "galleryItems"
+        ? content.galleryItems.find((item) => item.id === id)
+        : undefined;
+      const updatedEvents = removedItem
+        ? content.events.map((event) =>
+            event.galleryCoverImage === removedItem.image ? { ...event, galleryCoverImage: "" } : event,
+          )
+        : content.events;
+      await saveContent({
+        ...content,
+        events: updatedEvents,
+        [collection]: content[collection].filter((item) => item.id !== id),
+      });
       if (collection === "events" && selectedEventId === id) {
         setSelectedEventId("");
         setUploadMessage("");
@@ -551,6 +676,32 @@ export function AdminContentManager() {
     }
   };
 
+  const selectedEvent = content.events.find((event) => event.id === selectedEventId);
+  const selectedEventPhotos = selectedEvent
+    ? getEventGalleryItems(selectedEvent, content.events, content.galleryItems).filter((item) => Boolean(item.image))
+    : [];
+
+  const saveAlbumCover = async (image: string) => {
+    if (!selectedEvent) return;
+    setCoverSaving(true);
+    setUploadError("");
+    setUploadMessage("");
+    try {
+      await saveContent({
+        ...content,
+        events: content.events.map((event) =>
+          event.id === selectedEvent.id ? { ...event, galleryCoverImage: image } : event,
+        ),
+      });
+      setUploadMessage(image ? `Album cover updated for “${selectedEvent.title}”.` : "Album cover cleared; the first photo will be used.");
+    } catch (error) {
+      console.error("Unable to save event album cover.", error);
+      setUploadError(error instanceof Error ? error.message : "Could not save this album cover.");
+    } finally {
+      setCoverSaving(false);
+    }
+  };
+
   const uploadPhotos = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
     const files = Array.from(input.files ?? []);
@@ -565,10 +716,10 @@ export function AdminContentManager() {
     const unsupportedFile = files.find(
       (file) =>
         !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) ||
-        file.size > 10 * 1024 * 1024,
+          file.size > MAX_SOURCE_IMAGE_SIZE_BYTES,
     );
     if (unsupportedFile) {
-      setUploadError(`${unsupportedFile.name}: choose a PNG, JPEG, WebP, or GIF image up to 10 MB.`);
+        setUploadError(`${unsupportedFile.name}: choose a PNG, JPEG, WebP, or GIF image up to 50 MB.`);
       input.value = "";
       return;
     }
@@ -591,17 +742,28 @@ export function AdminContentManager() {
       if (!eventFolder || folderUsedByAnotherEvent || !eventFolderCategoryExists) {
         eventFolder = getUniqueEventFolder(selectedEvent.title, nextContent.galleryCategories, nextContent.events, selectedEvent.id);
         const updatedEvent = { ...selectedEvent, galleryFolder: eventFolder };
+        const previousAlbumPhotoIds = new Set(
+          getEventGalleryItems(selectedEvent, content.events, content.galleryItems).map((photo) => photo.id),
+        );
         nextContent = {
           ...nextContent,
           galleryCategories: [...nextContent.galleryCategories, eventFolder],
+          galleryItems: nextContent.galleryItems.map((photo) =>
+            previousAlbumPhotoIds.has(photo.id) ? { ...photo, category: eventFolder } : photo,
+          ),
           events: nextContent.events.map((event) => event.id === selectedEvent.id ? updatedEvent : event),
         };
         await saveContent(nextContent);
       }
+      eventFolder = nextContent.galleryCategories.find(
+        (category) => category.toLowerCase() === eventFolder?.toLowerCase(),
+      ) ?? eventFolder;
 
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
-        setUploadProgress(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
+        setUploadProgress(
+          `${file.size > MAX_UPLOAD_SIZE_BYTES ? "Compressing and uploading" : "Uploading"} ${index + 1} of ${files.length}: ${file.name}`,
+        );
         const uploaded = await uploadImage(file);
         const event = nextContent.events.find((item) => item.id === selectedEvent.id);
         const photo: CmsRecord = {
@@ -700,6 +862,7 @@ export function AdminContentManager() {
                 Event
                 <select
                   value={selectedEventId}
+                  disabled={uploadBusy || coverSaving}
                   onChange={(event) => {
                     setSelectedEventId(event.target.value);
                     setUploadError("");
@@ -718,7 +881,7 @@ export function AdminContentManager() {
               <div className="flex items-end">
                 <button
                   type="button"
-                  disabled={uploadBusy || !content.events.some((event) => event.id === selectedEventId)}
+                  disabled={uploadBusy || coverSaving || !content.events.some((event) => event.id === selectedEventId)}
                   onClick={() => uploadInputRef.current?.click()}
                   className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                 >
@@ -730,13 +893,68 @@ export function AdminContentManager() {
                   accept="image/png,image/jpeg,image/webp,image/gif"
                   multiple
                   aria-label="Choose gallery photos"
-                  disabled={uploadBusy}
+                  disabled={uploadBusy || coverSaving}
                   className="sr-only"
                   onChange={uploadPhotos}
                 />
               </div>
             </div>
-            <p className="mt-3 text-xs text-slate-400">PNG, JPEG, WebP, or GIF · up to 10 MB per image</p>
+            <p className="mt-3 text-xs text-slate-400">PNG, JPEG, WebP, or GIF · up to 50 MB selected · files over 10 MB compress to 5 MB · large GIFs must be under 10 MB</p>
+            {selectedEvent ? (
+              <div className="mt-6 border-t border-white/10 pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-semibold text-white">Album cover</h4>
+                    <p className="mt-1 text-xs text-slate-400">Choose a photo already uploaded to this event. The first photo is used until you choose a cover.</p>
+                  </div>
+                  {selectedEvent.galleryCoverImage ? (
+                    <button
+                      type="button"
+                      disabled={coverSaving || uploadBusy}
+                      onClick={() => void saveAlbumCover("")}
+                      className="rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"
+                    >
+                      Use first photo
+                    </button>
+                  ) : null}
+                </div>
+                {selectedEventPhotos.length ? (
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {selectedEventPhotos.map((photo, index) => {
+                      const isCover = selectedEvent.galleryCoverImage
+                        ? selectedEvent.galleryCoverImage === photo.image
+                        : index === 0;
+                      return (
+                        <button
+                          key={photo.id}
+                          type="button"
+                          aria-pressed={isCover}
+                          disabled={coverSaving || uploadBusy}
+                          onClick={() => void saveAlbumCover(photo.image)}
+                          className={`overflow-hidden rounded-xl border text-left transition disabled:opacity-50 ${
+                            isCover ? "border-[#ffb347] ring-2 ring-[#ffb347]/30" : "border-white/10 hover:border-white/30"
+                          }`}
+                        >
+                          <div className="relative h-28 bg-slate-900">
+                            <Image unoptimized fill sizes="25vw" src={photo.image} alt={photo.title} className="object-cover" />
+                            {isCover ? (
+                              <span className="absolute left-2 top-2 rounded-full bg-slate-950/80 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#ffcf82]">
+                                Album cover
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="block truncate px-3 py-2 text-xs font-medium text-slate-200">{photo.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-4 rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">
+                    Upload a photo to this event first; then you can choose it as the album cover.
+                  </p>
+                )}
+              </div>
+            ) : null}
             {uploadProgress ? <p role="status" className="mt-4 text-sm text-[#ffdca8]">{uploadProgress}</p> : null}
             {uploadError ? <p role="alert" className="mt-4 rounded-xl border border-red-300/20 bg-red-300/10 p-3 text-sm text-red-200">{uploadError}</p> : null}
             {uploadMessage ? <p role="status" className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-300/10 p-3 text-sm text-emerald-100">{uploadMessage}</p> : null}

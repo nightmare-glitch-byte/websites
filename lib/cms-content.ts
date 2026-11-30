@@ -10,6 +10,31 @@ export type CmsContent = {
   about: Record<string, string>;
 };
 
+function photoMetaMatchesEvent(photo: CmsRecord, event: CmsRecord) {
+  const title = event.title?.trim().toLowerCase();
+  const meta = photo.meta?.trim().toLowerCase();
+  if (!title || !meta) return false;
+  return meta === title || meta.startsWith(`${title} ·`) || meta.startsWith(`${title} |`);
+}
+
+export function getEventGalleryItems(event: CmsRecord, events: CmsRecord[], galleryItems: CmsRecord[]) {
+  const folder = event.galleryFolder?.trim().toLowerCase();
+  const folderIsShared = Boolean(
+    folder &&
+      events.some(
+        (otherEvent) =>
+          otherEvent.id !== event.id &&
+          otherEvent.galleryFolder?.trim().toLowerCase() === folder,
+      ),
+  );
+
+  return galleryItems.filter((item) => {
+    if (!folder) return photoMetaMatchesEvent(item, event);
+    if (item.category?.trim().toLowerCase() !== folder) return false;
+    return !folderIsShared || photoMetaMatchesEvent(item, event);
+  });
+}
+
 export const defaultCmsContent: CmsContent = {
   galleryCategories: [
     "Orientation",
