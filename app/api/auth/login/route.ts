@@ -38,10 +38,11 @@ export async function POST(request: Request) {
   }
   if (!body || typeof body !== "object") return errorResponse("Enter your username or email and password.", 400);
 
-  const { identity, password } = body as Record<string, unknown>;
+  const { identity, password, adminOnly } = body as Record<string, unknown>;
   if (
     typeof identity !== "string" ||
     typeof password !== "string" ||
+    (adminOnly !== undefined && typeof adminOnly !== "boolean") ||
     !identity.trim() ||
     identity.length > 254 ||
     !password ||
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
   if (!row || !(await verifyPassword(password, row.password_hash))) {
     const identityLimit = await consumeRateLimit("login-identity", normalizedIdentity, 10, 15 * 60 * 1000);
     if (!identityLimit.allowed) return rateLimitResponse(identityLimit.retryAfterSeconds);
+    return errorResponse("The username or password is incorrect.", 401);
+  }
+  if (adminOnly && row.role !== "admin") {
     return errorResponse("The username or password is incorrect.", 401);
   }
   if (row.status === "pending") return errorResponse("Your registration is awaiting admin approval.", 403);

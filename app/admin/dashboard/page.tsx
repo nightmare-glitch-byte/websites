@@ -21,12 +21,12 @@ export default function AdminDashboardPage() {
 async function AdminDashboardContent() {
   await connection();
   const user = await getCurrentUser();
-  if (!user || user.role !== "admin") redirect("/login?next=%2Fadmin%2Fdashboard");
+  if (!user || user.role !== "admin") redirect("/admin/login");
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-      <Link href="/login" className="inline-flex items-center gap-2 text-sm text-slate-300 hover:text-white">
-        <ArrowLeft size={16} /> Members login
+      <Link href="/admin/login" className="inline-flex items-center gap-2 text-sm text-slate-300 hover:text-white">
+        <ArrowLeft size={16} /> Admin login
       </Link>
 
       <section className="mt-8 rounded-[30px] border border-white/10 bg-[linear-gradient(135deg,rgba(255,179,71,0.12),rgba(46,197,196,0.12),rgba(7,18,30,0.9))] p-6 sm:p-9">
@@ -36,7 +36,7 @@ async function AdminDashboardContent() {
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
           <p className="text-sm text-slate-300">Signed in as {user.fullName} (@{user.username})</p>
-          <LogoutButton />
+          <LogoutButton redirectTo="/admin/login" />
         </div>
         <h1 className="mt-4 text-4xl font-black tracking-[-0.05em] text-white sm:text-5xl">Manage your website.</h1>
         <p className="mt-4 max-w-3xl leading-7 text-slate-200">

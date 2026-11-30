@@ -27,7 +27,10 @@ export async function PUT(request: Request) {
 
   const validCategories = new Set(content.galleryCategories);
   if (content.galleryItems.some((item) => !validCategories.has(item.category))) {
-    return errorResponse("Move gallery items to an active category before removing their category.", 400);
+    return errorResponse("Move gallery photos to an active folder before removing that folder.", 400);
+  }
+  if (content.events.some((event) => event.galleryFolder && !validCategories.has(event.galleryFolder))) {
+    return errorResponse("Choose an active gallery folder for each linked event.", 400);
   }
 
   const validImagePath = (image: string) => !image || image.startsWith("/api/media/");

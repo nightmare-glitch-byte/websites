@@ -8,13 +8,14 @@ import { ArrowRight, LockKeyhole, ShieldCheck } from "lucide-react";
 type Mode = "login" | "register";
 type MemberAuthFormProps = {
   registrationEnabled: boolean;
+  adminOnly?: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-export function MemberAuthForm({ registrationEnabled }: MemberAuthFormProps) {
+export function MemberAuthForm({ registrationEnabled, adminOnly = false }: MemberAuthFormProps) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("login");
   const [message, setMessage] = useState("");
@@ -37,7 +38,7 @@ export function MemberAuthForm({ registrationEnabled }: MemberAuthFormProps) {
     }
 
     const payload = mode === "login"
-      ? { identity: formData.get("identity"), password }
+      ? { identity: formData.get("identity"), password, ...(adminOnly ? { adminOnly: true } : {}) }
       : {
           fullName: formData.get("fullName"),
           username: formData.get("username"),
@@ -78,7 +79,7 @@ export function MemberAuthForm({ registrationEnabled }: MemberAuthFormProps) {
       ) {
         throw new Error("The sign-in response is invalid.");
       }
-      router.replace(body.user.role === "admin" ? "/admin/dashboard" : "/member/dashboard");
+      router.replace(adminOnly || body.user.role === "admin" ? "/admin/dashboard" : "/member/dashboard");
       router.refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "The request could not be completed.");
@@ -94,16 +95,20 @@ export function MemberAuthForm({ registrationEnabled }: MemberAuthFormProps) {
           <div className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
             <LockKeyhole size={26} />
           </div>
-          <h1 className="text-4xl font-black tracking-[-0.05em] text-white">{mode === "login" ? "Members login" : "Join AURA"}</h1>
+          <h1 className="text-4xl font-black tracking-[-0.05em] text-white">
+            {adminOnly ? "Administrator login" : mode === "login" ? "Members login" : "Join AURA"}
+          </h1>
           <p className="mt-4 text-slate-200">
-            {mode === "login"
+            {adminOnly
+              ? "Sign in with an administrator account to manage AURA events, gallery folders, and website content."
+              : mode === "login"
               ? "Sign in with your approved member or administrator account."
               : "Create a member account. An administrator must approve your registration before you can sign in."}
           </p>
           <div className="mt-8 space-y-3 text-sm text-slate-300">
             <div>• Passwords are stored as salted hashes</div>
-            <div>• Member accounts require admin approval</div>
-            <div>• Local accounts and content persist between restarts</div>
+            <div>• {adminOnly ? "Only approved administrator accounts can continue" : "Member accounts require admin approval"}</div>
+            <div>• Website changes are saved to the site database</div>
           </div>
         </div>
 
@@ -149,15 +154,24 @@ export function MemberAuthForm({ registrationEnabled }: MemberAuthFormProps) {
           </button>
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
-            {registrationEnabled ? (
+            {adminOnly ? (
+              <span>Administrator access only.</span>
+            ) : registrationEnabled ? (
               <button type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setMessage(""); setError(""); }} className="text-[#8feaf0]">
                 {mode === "login" ? "New member? Register" : "Already registered? Sign in"}
               </button>
             ) : (
               <span>New member registration is currently closed.</span>
             )}
-            <Link href="/join" className="text-slate-300 hover:text-white">About membership</Link>
+            <Link href={adminOnly ? "/login" : "/join"} className="text-slate-300 hover:text-white">
+              {adminOnly ? "Member login" : "About membership"}
+            </Link>
           </div>
+          {!adminOnly ? (
+            <p className="text-sm text-slate-400">
+              Administrator? <Link href="/admin/login" className="text-[#8feaf0] hover:text-white">Sign in here</Link>
+            </p>
+          ) : null}
           <p className="inline-flex items-center gap-2 text-xs text-slate-400"><ShieldCheck size={14} /> Accounts are stored securely in the website database.</p>
         </form>
       </div>

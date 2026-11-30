@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function LogoutButton() {
+export function LogoutButton({ redirectTo = "/login" }: { redirectTo?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
 
@@ -12,7 +12,7 @@ export function LogoutButton() {
     try {
       const response = await fetch("/api/auth/session", { method: "DELETE" });
       if (!response.ok) throw new Error("Could not log out. Please try again.");
-      router.replace("/login");
+      router.replace(redirectTo);
       router.refresh();
     } catch (logoutError) {
       setError(logoutError instanceof Error ? logoutError.message : "Could not log out.");

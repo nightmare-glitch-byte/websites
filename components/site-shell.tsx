@@ -266,8 +266,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                 </Link>
               </li>
               <li>
-                <Link href="/admin/dashboard" className="text-muted-foreground hover:text-foreground">
-                  Leadership hub
+                <Link href="/admin/login" className="text-muted-foreground hover:text-foreground">
+                  Admin sign in
                 </Link>
               </li>
               <li className="pt-2 text-muted-foreground">GTBIT, Rajouri Garden, New Delhi</li>

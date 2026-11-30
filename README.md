@@ -11,11 +11,15 @@ The AURA site is built with Next.js. Its admin editor, approved-member login, Po
 5. Create your administrator: `npm run admin:create`.
 6. Run the site: `npm run dev`.
 
-Open `http://localhost:3000` and choose **Members login**. Local development allows member registration; accounts remain pending until an administrator approves them.
+Open `http://localhost:3000/login` for member sign-in or `/admin/login` for administrator sign-in. Create the first administrator with `npm run admin:create`. Local development allows member registration; accounts remain pending until an administrator approves them.
+
+In the admin dashboard, use **Gallery folders & photos** to create folders and upload images. Use **Events** to update event details and optionally link each event to a gallery folder; its public event card links to that filtered gallery.
 
 The production site is hosted at https://aura.devstackhq.workers.dev using Cloudflare Workers, Hyperdrive, and R2. `wrangler.jsonc` contains the Worker, Hyperdrive and cache-bucket bindings, and non-secret media settings. Keep R2 access keys and `AUTH_RATE_LIMIT_SECRET` in Worker secrets, never in source control. The `aura-media` bucket is separate from the `aura-next-cache` bucket.
 
-Production member registration is disabled by default in the current source; registration requires an administrator approval before a member can sign in. The additional production signup gate has passed local checks but has **not yet been deployed**. To intentionally reopen registration after deployment, set the Worker variable `PUBLIC_REGISTRATION_ENABLED=true`.
+Production member registration is disabled by default. After the latest redeploy, `/login` and `/join` returned the closed-registration state; a direct production registration POST was not sent, so the API-level 403 has not been independently confirmed. To intentionally reopen registration, set the Worker variable `PUBLIC_REGISTRATION_ENABLED=true`.
+
+The dedicated `/admin/login` route and event-linked gallery-folder workflow are in the current source and require a deployment before they appear on the hosted site.
 
 In Workers Builds, use `npm run build:worker` (not `npm run build`) as the build command, then `npx wrangler deploy` as the deploy command. The GET-only hosted check is `npm run smoke:hosted -- https://aura.devstackhq.workers.dev`; it verifies public routes and the CMS read, not authenticated uploads or admin actions. Follow [LOCAL-SETUP.md](./LOCAL-SETUP.md) before deploying. Do not commit provider credentials.
 

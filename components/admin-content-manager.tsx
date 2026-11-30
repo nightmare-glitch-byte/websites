@@ -17,7 +17,7 @@ type EditorField = {
 const collectionFields: Record<CollectionKey, EditorField[]> = {
   galleryItems: [
     { key: "title", label: "Photo title", required: true },
-    { key: "category", label: "Category", required: true },
+    { key: "category", label: "Gallery folder", required: true },
     { key: "meta", label: "Caption or event details" },
     { key: "image", label: "Uploaded image path" },
   ],
@@ -26,6 +26,7 @@ const collectionFields: Record<CollectionKey, EditorField[]> = {
     { key: "date", label: "Date or timing", required: true },
     { key: "location", label: "Location" },
     { key: "summary", label: "Event description", multiline: true, required: true },
+    { key: "galleryFolder", label: "Event gallery folder" },
   ],
   departments: [
     { key: "name", label: "Department name", required: true },
@@ -54,14 +55,14 @@ const collectionFields: Record<CollectionKey, EditorField[]> = {
 };
 
 const collectionLabels: Record<CollectionKey, string> = {
-  galleryItems: "Gallery",
+  galleryItems: "Gallery photos",
   events: "Events",
   departments: "Departments",
   aurathonEditions: "AURATHON editions",
   team: "Team",
 };
 
-const panelNames = ["Gallery", "Events", "Departments", "AURATHON editions", "AURA copy", "Team"] as const;
+const panelNames = ["Gallery folders & photos", "Events", "Departments", "AURATHON editions", "AURA copy", "Team"] as const;
 type PanelName = (typeof panelNames)[number];
 
 function makeBlankRecord(fields: EditorField[]): CmsRecord {
@@ -198,14 +199,14 @@ function CollectionEditor({
                 onChange={(event) => updateField(field.key, event.target.value)}
                 className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
               />
-            ) : field.key === "category" ? (
+            ) : field.key === "category" || field.key === "galleryFolder" ? (
               <select
                 required={field.required}
                 value={draft[field.key] ?? ""}
                 onChange={(event) => updateField(field.key, event.target.value)}
                 className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
               >
-                <option value="">Select a category</option>
+                <option value="">{field.required ? "Select a gallery folder" : "No gallery folder"}</option>
                 {categories.map((category) => <option key={category} value={category}>{category}</option>)}
               </select>
             ) : (
@@ -413,7 +414,7 @@ function AboutEditor({ values, onSave }: { values: Record<string, string>; onSav
 
 export function AdminContentManager() {
   const { content, saveContent, storageError, loaded } = useCmsContent();
-  const [panel, setPanel] = useState<PanelName>("Gallery");
+  const [panel, setPanel] = useState<PanelName>("Gallery folders & photos");
   const [categoryName, setCategoryName] = useState("");
   const [categoryMessage, setCategoryMessage] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -452,27 +453,27 @@ export function AdminContentManager() {
     event.preventDefault();
     const name = categoryName.trim();
     if (!name) {
-      setCategoryMessage("Enter a category name first.");
+      setCategoryMessage("Enter a folder name first.");
       return;
     }
     if (content.galleryCategories.some((category) => category.toLowerCase() === name.toLowerCase())) {
-      setCategoryMessage("That category already exists.");
+      setCategoryMessage("That folder already exists.");
       return;
     }
     try {
       await saveContent({ ...content, galleryCategories: [...content.galleryCategories, name] });
       setCategoryName("");
       setSaveError("");
-      setCategoryMessage("Category added to the database.");
+      setCategoryMessage("Folder added to the database.");
     } catch (error) {
       console.error("Unable to save gallery category.", error);
       setSaveError(error instanceof Error ? error.message : "Could not save this category to the database.");
-      setCategoryMessage("Could not save this category.");
+      setCategoryMessage("Could not save this folder.");
     }
   };
 
   const collectionsByPanel: Record<PanelName, CollectionKey | null> = {
-    Gallery: "galleryItems",
+    "Gallery folders & photos": "galleryItems",
     Events: "events",
     Departments: "departments",
     "AURATHON editions": "aurathonEditions",
@@ -506,30 +507,36 @@ export function AdminContentManager() {
         ))}
       </div>
 
-      {panel === "Gallery" ? (
+      {panel === "Gallery folders & photos" ? (
         <div className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <h3 className="font-bold text-white">Gallery categories</h3>
+          <h3 className="font-bold text-white">Gallery folders</h3>
+          <p className="mt-2 text-sm leading-6 text-slate-300">
+            Create a folder such as “Events” or a specific event name, then add photos and choose that folder. Event names, dates, locations, and descriptions can be edited in the Events tab.
+          </p>
           <form onSubmit={addCategory} className="mt-3 flex flex-wrap gap-2">
-            <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} aria-label="New gallery category" placeholder="Add a category" className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-2 text-sm text-white" />
-            <button type="submit" className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold text-white"><Plus size={15} /> Add category</button>
+            <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} aria-label="New gallery folder" placeholder="New folder (e.g. Events)" className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-2 text-sm text-white" />
+            <button type="submit" className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold text-white"><Plus size={15} /> Create folder</button>
           </form>
           <div className="mt-3 flex flex-wrap gap-2">
             {content.galleryCategories.map((category) => (
               <span key={category} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/40 px-3 py-1.5 text-xs text-slate-200">
                 {category}
-                <button type="button" aria-label={`Remove ${category} category`} onClick={async () => {
-                  if (content.galleryItems.some((item) => item.category === category)) {
-                    setCategoryMessage("Move or delete the photos using that category before removing it.");
+                <button type="button" aria-label={`Remove ${category} folder`} onClick={async () => {
+                  if (
+                    content.galleryItems.some((item) => item.category === category) ||
+                    content.events.some((item) => item.galleryFolder === category)
+                  ) {
+                    setCategoryMessage("Move the photos and unlink events from this folder before removing it.");
                     return;
                   }
                   try {
                     await saveContent({ ...content, galleryCategories: content.galleryCategories.filter((item) => item !== category) });
                     setSaveError("");
-                    setCategoryMessage("Category removed.");
+                    setCategoryMessage("Folder removed.");
                   } catch (error) {
                     console.error("Unable to remove gallery category.", error);
-                    setSaveError(error instanceof Error ? error.message : "Could not save the category change.");
-                    setCategoryMessage("Could not save the category change.");
+                    setSaveError(error instanceof Error ? error.message : "Could not save the folder change.");
+                    setCategoryMessage("Could not save the folder change.");
                   }
                 }} className="font-bold text-slate-400 hover:text-red-300">×</button>
               </span>
@@ -537,6 +544,12 @@ export function AdminContentManager() {
           </div>
           {categoryMessage ? <p role="status" className="mt-3 text-xs text-[#ffdca8]">{categoryMessage}</p> : null}
         </div>
+      ) : null}
+
+      {panel === "Events" ? (
+        <p className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm leading-6 text-slate-300">
+          Update event details here and optionally connect each event to a gallery folder. Create folders in “Gallery folders & photos” first; linked events will show a direct link to their photos.
+        </p>
       ) : null}
 
       {activeCollection ? (

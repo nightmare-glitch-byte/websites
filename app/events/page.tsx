@@ -17,22 +17,38 @@ export default function EventsPage() {
       </section>
 
       <section className="space-y-6">
-        {content.events.map((event) => (
-          <div key={event.id} className="rounded-[30px] border border-white/10 bg-white/5 p-6 lg:p-8">
-            <div className="grid gap-6 lg:grid-cols-[0.7fr_1.3fr]">
-              <div className="rounded-[24px] border border-white/10 bg-[linear-gradient(135deg,rgba(255,179,71,0.12),rgba(46,197,196,0.12),rgba(7,18,30,0.9))] p-5">
-                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Event</div>
-                <div className="mt-4 text-2xl font-black text-white">{event.date}</div>
-                <div className="mt-2 text-sm uppercase tracking-[0.12em] text-slate-300">{event.location}</div>
-              </div>
+        {content.events.map((event) => {
+          const galleryFolder = event.galleryFolder?.trim();
+          const galleryPhotoCount = galleryFolder
+            ? content.galleryItems.filter((item) => item.category === galleryFolder).length
+            : 0;
 
-              <div>
-                <h2 className="text-2xl font-black text-white">{event.title}</h2>
-                <p className="mt-3 text-base leading-7 text-slate-200">{event.summary}</p>
+          return (
+            <div key={event.id} className="rounded-[30px] border border-white/10 bg-white/5 p-6 lg:p-8">
+              <div className="grid gap-6 lg:grid-cols-[0.7fr_1.3fr]">
+                <div className="rounded-[24px] border border-white/10 bg-[linear-gradient(135deg,rgba(255,179,71,0.12),rgba(46,197,196,0.12),rgba(7,18,30,0.9))] p-5">
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Event</div>
+                  <div className="mt-4 text-2xl font-black text-white">{event.date}</div>
+                  <div className="mt-2 text-sm uppercase tracking-[0.12em] text-slate-300">{event.location}</div>
+                </div>
+
+                <div>
+                  <h2 className="text-2xl font-black text-white">{event.title}</h2>
+                  <p className="mt-3 text-base leading-7 text-slate-200">{event.summary}</p>
+                  {galleryFolder ? (
+                    <Link
+                      href={`/gallery?category=${encodeURIComponent(galleryFolder)}`}
+                      className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#8feaf0] hover:text-white"
+                    >
+                      View event gallery · {galleryPhotoCount} {galleryPhotoCount === 1 ? "photo" : "photos"}
+                      <ArrowRight size={16} />
+                    </Link>
+                  ) : null}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {content.events.length === 0 ? <p className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-300">New events will appear here.</p> : null}
       </section>
 

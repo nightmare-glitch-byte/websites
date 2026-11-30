@@ -3,15 +3,36 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useCmsContent } from "@/components/use-cms-content";
+
+function subscribeToLocation(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function getRequestedFolder() {
+  return new URLSearchParams(window.location.search).get("category");
+}
+
+function getServerRequestedFolder() {
+  return null;
+}
 
 export function GalleryGrid() {
   const { content } = useCmsContent();
   const [selectedCategory, setSelectedCategory] = useState("All Media");
+  const [manualSelection, setManualSelection] = useState(false);
   const [currentIndex, setCurrentIndex] = useState<number | null>(null);
+  const requestedFolder = useSyncExternalStore(
+    subscribeToLocation,
+    getRequestedFolder,
+    getServerRequestedFolder,
+  );
   const categories = ["All Media", ...content.galleryCategories];
-  const activeCategory = categories.includes(selectedCategory) ? selectedCategory : "All Media";
+  const activeCategory = !manualSelection && requestedFolder && categories.includes(requestedFolder)
+    ? requestedFolder
+    : categories.includes(selectedCategory) ? selectedCategory : "All Media";
 
   const visibleItems = useMemo(() => {
     if (activeCategory === "All Media") return content.galleryItems;
@@ -38,6 +59,7 @@ export function GalleryGrid() {
               key={category}
               type="button"
               onClick={() => {
+                setManualSelection(true);
                 setSelectedCategory(category);
                 setCurrentIndex(null);
               }}
@@ -80,7 +102,7 @@ export function GalleryGrid() {
           </motion.button>
         ))}
       </div>
-      {visibleItems.length === 0 ? <p className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-300">No photos in this category yet.</p> : null}
+      {visibleItems.length === 0 ? <p className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-300">No photos in this folder yet.</p> : null}
 
       <AnimatePresence>
         {currentItem ? (
