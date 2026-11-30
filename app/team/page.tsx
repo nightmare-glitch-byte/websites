@@ -1,43 +1,116 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import { Award, Users } from "lucide-react";
 import { useCmsContent } from "@/components/use-cms-content";
+import { getTeamMemberName, getTeamMemberPosition } from "@/lib/cms-content";
 
 export default function TeamPage() {
   const { content } = useCmsContent();
+  const [selectedTeamId, setSelectedTeamId] = useState("current");
+  const currentYear = content.teamYear || "2025-26";
+  const archives = [...(content.teamArchives ?? [])].reverse();
+  const selectedArchive = archives.find((archive) => archive.id === selectedTeamId);
+  const members = selectedArchive
+    ? (content.teamArchiveMembers ?? []).filter((member) => member.archiveId === selectedArchive.id)
+    : content.team;
+  const selectedLabel = selectedArchive
+    ? `AURA Team ${selectedArchive.year}`
+    : `Current · AURA Team ${currentYear}`;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-      <section className="mb-16 text-center">
+      <section className="mb-12 text-center">
         <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Team</div>
         <h1 className="mt-4 text-5xl font-black tracking-[-0.05em] text-white sm:text-6xl">
           People shaping the AURA experience.
         </h1>
       </section>
 
-      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {content.team.map((member) => (
-          <div key={member.id} className="rounded-[28px] border border-white/10 bg-white/5 p-6">
-            <div className="relative mb-5 flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
-              {member.image ? (
-                <Image unoptimized fill sizes="80px" src={member.image} alt={member.name} className="object-cover" />
-              ) : (
-                <Users size={24} />
-              )}
-            </div>
-            <div className="text-xs uppercase tracking-[0.18em] text-[#ffb347]">{member.role}</div>
-            <h2 className="mt-3 text-2xl font-black text-white">{member.name}</h2>
-            <p className="mt-3 text-slate-200">{member.detail}</p>
-          </div>
+      <div role="tablist" aria-label="AURA teams by year" className="mb-8 flex flex-wrap justify-center gap-3">
+        <button
+          id="team-tab-current"
+          type="button"
+          role="tab"
+          aria-selected={!selectedArchive}
+          aria-controls="team-roster-panel"
+          onClick={() => setSelectedTeamId("current")}
+          className={`rounded-full border px-5 py-3 text-sm font-semibold transition ${
+            !selectedArchive
+              ? "border-[#ffb347] bg-[#ffb347] text-slate-950"
+              : "border-white/10 bg-white/5 text-slate-200 hover:border-white/30"
+          }`}
+        >
+          {`Current · AURA Team ${currentYear}`}
+        </button>
+        {archives.map((archive) => (
+          <button
+            key={archive.id}
+            id={`team-tab-${archive.id}`}
+            type="button"
+            role="tab"
+            aria-selected={selectedArchive?.id === archive.id}
+            aria-controls="team-roster-panel"
+            onClick={() => setSelectedTeamId(archive.id)}
+            className={`rounded-full border px-5 py-3 text-sm font-semibold transition ${
+              selectedArchive?.id === archive.id
+                ? "border-[#ffb347] bg-[#ffb347] text-slate-950"
+                : "border-white/10 bg-white/5 text-slate-200 hover:border-white/30"
+            }`}
+          >
+            {`AURA Team ${archive.year}`}
+          </button>
         ))}
-        {content.team.length === 0 ? <p className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-300">Team profiles will appear here.</p> : null}
       </div>
+
+      <section
+        id="team-roster-panel"
+        role="tabpanel"
+        aria-labelledby={selectedArchive ? `team-tab-${selectedArchive.id}` : "team-tab-current"}
+        className="grid gap-5 md:grid-cols-2 xl:grid-cols-3"
+      >
+        {members.map((member) => {
+          const position = getTeamMemberPosition(member);
+          const name = getTeamMemberName(member);
+          return (
+            <article key={member.id} className="rounded-[28px] border border-white/10 bg-white/5 p-6">
+              <div className="relative mb-5 flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
+                {member.image ? (
+                  <Image
+                    unoptimized
+                    fill
+                    sizes="112px"
+                    src={member.image}
+                    alt={name ? `${name}, ${position}` : position}
+                    className="object-cover"
+                  />
+                ) : (
+                  <Users size={28} />
+                )}
+              </div>
+              {member.role ? (
+                <div className="text-xs uppercase tracking-[0.18em] text-[#ffb347]">{member.role}</div>
+              ) : null}
+              <h2 className="mt-3 text-2xl font-black text-white">{position}</h2>
+              {name ? <p className="mt-2 text-lg font-semibold text-slate-100">{name}</p> : null}
+              {member.detail ? <p className="mt-3 text-slate-300">{member.detail}</p> : null}
+            </article>
+          );
+        })}
+        {members.length === 0 ? (
+          <p className="col-span-full rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-300">
+            {selectedArchive
+              ? `No profiles were saved for AURA Team ${selectedArchive.year}.`
+              : `Profiles for AURA Team ${currentYear} will appear here.`}
+          </p>
+        ) : null}
+      </section>
 
       <section className="mt-20 rounded-[32px] border border-white/10 bg-[#091b2a] p-8 sm:p-10">
         <div className="flex items-center gap-3 text-[#ffb347]">
           <Award size={24} />
-          <span className="text-sm font-semibold uppercase tracking-[0.2em]">Leadership</span>
+          <span className="text-sm font-semibold uppercase tracking-[0.2em]">{selectedLabel}</span>
         </div>
         <p className="mt-5 max-w-3xl text-lg leading-8 text-slate-200">
           {content.about.teamIntro}

@@ -41,10 +41,7 @@ export function validateCmsPayload(value: unknown) {
     content.aurathonEditions,
     content.team,
   ];
-
-  if (!Array.isArray(content.galleryCategories) || content.galleryCategories.length > 100) return false;
-  if (!content.galleryCategories.every((item) => typeof item === "string" && item.length > 0 && item.length <= 100)) return false;
-  if (!recordArrays.every((records) =>
+  const isValidRecordArray = (records: unknown) =>
     Array.isArray(records) &&
     records.length <= 200 &&
     records.every((record) =>
@@ -55,8 +52,17 @@ export function validateCmsPayload(value: unknown) {
           record.id.length <= 100 &&
           Object.values(record).every((field) => typeof field === "string" && field.length <= 20_000),
       ),
-    ),
-  )) return false;
+    );
+
+  if (!Array.isArray(content.galleryCategories) || content.galleryCategories.length > 100) return false;
+  if (!content.galleryCategories.every((item) => typeof item === "string" && item.length > 0 && item.length <= 100)) return false;
+  if (!recordArrays.every(isValidRecordArray)) return false;
+  if (
+    (content.teamYear !== undefined &&
+      (typeof content.teamYear !== "string" || content.teamYear.length > 50)) ||
+    (content.teamArchives !== undefined && !isValidRecordArray(content.teamArchives)) ||
+    (content.teamArchiveMembers !== undefined && !isValidRecordArray(content.teamArchiveMembers))
+  ) return false;
 
   return Boolean(
     content.about &&

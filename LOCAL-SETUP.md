@@ -69,6 +69,8 @@ The upload flow requests a five-minute, one-object presigned URL from the Worker
 
 In the admin dashboard, follow **1. Add event** and **2. Add photos**. Every event appears as a public gallery album and gets its own folder automatically. In Step 2, select an event, then choose one or more files in the system file picker; each image uploads directly to that album and publishes immediately. Images over 10 MB are compressed to 5 MB before upload, for source files up to 50 MB. Large GIFs are rejected so their animation is not silently lost. Select any uploaded photo as the album cover; the first photo is used by default. Public event cards link directly to the matching album. The guided admin and event-album workflow is in the current source and requires deployment.
 
+The Team panel manages the current roster with separate person-name, position/title, team/department, bio, and photo fields. The current roster starts as **AURA Team 2025-26**. To hand over to a new team, enter its year and choose **Archive & start**; the current roster and its photos are preserved automatically. The public Team page shows the current roster by default and has year tabs for archived AURA teams.
+
 An administrator can remove an image from its CMS item, save that change, then delete the now-unreferenced image from storage. The delete handler checks all saved CMS image references before removing the R2 object and its PostgreSQL metadata; it refuses to delete media still used by website content.
 
 ## Security, operations, backups

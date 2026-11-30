@@ -71,7 +71,12 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       const content = contentResult.rows[0]?.content_json;
       if (!isCmsContent(content)) throw new Error("The PostgreSQL content database is missing valid content.");
       const imagePath = `/api/media/${id}`;
-      const isReferenced = [...content.galleryItems, ...content.aurathonEditions, ...content.team]
+      const isReferenced = [
+        ...content.galleryItems,
+        ...content.aurathonEditions,
+        ...content.team,
+        ...(content.teamArchiveMembers ?? []),
+      ]
         .some((item) => item.image === imagePath);
       if (isReferenced) {
         await database.query("ROLLBACK");

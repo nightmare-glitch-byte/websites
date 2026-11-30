@@ -35,7 +35,12 @@ export async function PUT(request: Request) {
 
   const validImagePath = (image: string) => !image || image.startsWith("/api/media/");
   if (
-    [...content.galleryItems, ...content.aurathonEditions, ...content.team].some(
+    [
+      ...content.galleryItems,
+      ...content.aurathonEditions,
+      ...content.team,
+      ...(content.teamArchiveMembers ?? []),
+    ].some(
       (item) => !validImagePath(item.image),
     )
   ) {

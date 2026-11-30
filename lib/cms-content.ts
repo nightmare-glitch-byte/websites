@@ -7,8 +7,24 @@ export type CmsContent = {
   departments: CmsRecord[];
   aurathonEditions: CmsRecord[];
   team: CmsRecord[];
+  teamYear?: string;
+  teamArchives?: CmsRecord[];
+  teamArchiveMembers?: CmsRecord[];
   about: Record<string, string>;
 };
+
+export function getTeamMemberPosition(member: CmsRecord) {
+  return member.position?.trim() || member.name?.trim() || "Team member";
+}
+
+export function getTeamMemberName(member: CmsRecord) {
+  return member.position?.trim() ? member.name?.trim() || "" : "";
+}
+
+export function normalizeTeamMember(member: CmsRecord): CmsRecord {
+  if (member.position?.trim()) return member;
+  return { ...member, name: "", position: member.name?.trim() || "" };
+}
 
 function photoMetaMatchesEvent(photo: CmsRecord, event: CmsRecord) {
   const title = event.title?.trim().toLowerCase();
@@ -158,13 +174,16 @@ export const defaultCmsContent: CmsContent = {
     },
   ],
   team: [
-    { id: "team-1", name: "President", role: "Society leadership", detail: "Driving vision, strategy, and growth across the society.", image: "" },
-    { id: "team-2", name: "Vice President", role: "Operations", detail: "Coordinating initiatives, partner engagement, and strategic execution.", image: "" },
-    { id: "team-3", name: "General Secretary", role: "Community management", detail: "Ensuring smooth internal coordination, communication, and operations.", image: "" },
-    { id: "team-4", name: "AI/ML Lead", role: "Department leadership", detail: "Guiding research, projects, and technical learning within AI and ML.", image: "" },
-    { id: "team-5", name: "Cybersecurity Lead", role: "Department leadership", detail: "Mentoring security-focused learning and research initiatives.", image: "" },
-    { id: "team-6", name: "Data Science Lead", role: "Department leadership", detail: "Supporting analytical and applied data science thinking across events and projects.", image: "" },
+    { id: "team-1", name: "", position: "President", role: "Society leadership", detail: "Driving vision, strategy, and growth across the society.", image: "" },
+    { id: "team-2", name: "", position: "Vice President", role: "Operations", detail: "Coordinating initiatives, partner engagement, and strategic execution.", image: "" },
+    { id: "team-3", name: "", position: "General Secretary", role: "Community management", detail: "Ensuring smooth internal coordination, communication, and operations.", image: "" },
+    { id: "team-4", name: "", position: "AI/ML Lead", role: "Department leadership", detail: "Guiding research, projects, and technical learning within AI and ML.", image: "" },
+    { id: "team-5", name: "", position: "Cybersecurity Lead", role: "Department leadership", detail: "Mentoring security-focused learning and research initiatives.", image: "" },
+    { id: "team-6", name: "", position: "Data Science Lead", role: "Department leadership", detail: "Supporting analytical and applied data science thinking across events and projects.", image: "" },
   ],
+  teamYear: "2025-26",
+  teamArchives: [],
+  teamArchiveMembers: [],
   about: {
     headline: "Building the next generation of builders.",
     description: "AURA — Association for Unleashing Research and Advancement — is committed to empowering students with a platform to explore, develop, and apply technical knowledge beyond the classroom.",
@@ -189,6 +208,12 @@ export function isCmsContent(value: unknown): value is CmsContent {
           Object.values(record).every((field) => typeof field === "string"),
       ),
     );
+  const validTeamArchives = content.teamArchives === undefined || isRecordList(content.teamArchives);
+  const validTeamArchiveMembers =
+    content.teamArchiveMembers === undefined || isRecordList(content.teamArchiveMembers);
+  const teamArchives = validTeamArchives ? content.teamArchives ?? [] : [];
+  const teamArchiveMembers = validTeamArchiveMembers ? content.teamArchiveMembers ?? [] : [];
+  const archiveIds = new Set(teamArchives.map((archive) => archive.id));
 
   return (
     Array.isArray(content.galleryCategories) &&
@@ -198,6 +223,12 @@ export function isCmsContent(value: unknown): value is CmsContent {
     isRecordList(content.departments) &&
     isRecordList(content.aurathonEditions) &&
     isRecordList(content.team) &&
+    (content.teamYear === undefined || (typeof content.teamYear === "string" && content.teamYear.length <= 50)) &&
+    validTeamArchives &&
+    teamArchives.every((archive) => Boolean(archive.year?.trim())) &&
+    archiveIds.size === teamArchives.length &&
+    validTeamArchiveMembers &&
+    teamArchiveMembers.every((member) => archiveIds.has(member.archiveId ?? "")) &&
     Boolean(
       content.about &&
         typeof content.about === "object" &&

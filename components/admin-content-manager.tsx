@@ -3,7 +3,13 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import Image from "next/image";
-import { getEventGalleryItems, type CmsRecord } from "@/lib/cms-content";
+import {
+  getEventGalleryItems,
+  getTeamMemberName,
+  getTeamMemberPosition,
+  normalizeTeamMember,
+  type CmsRecord,
+} from "@/lib/cms-content";
 import { useCmsContent } from "@/components/use-cms-content";
 
 type CollectionKey = "galleryItems" | "events" | "departments" | "aurathonEditions" | "team";
@@ -47,8 +53,9 @@ const collectionFields: Record<CollectionKey, EditorField[]> = {
     { key: "image", label: "Uploaded image path" },
   ],
   team: [
-    { key: "name", label: "Name or position", required: true },
-    { key: "role", label: "Role", required: true },
+    { key: "name", label: "Person's name", required: true },
+    { key: "position", label: "Position / title", required: true },
+    { key: "role", label: "Team or department" },
     { key: "detail", label: "Bio", multiline: true },
     { key: "image", label: "Uploaded image path" },
   ],
@@ -267,7 +274,7 @@ function CollectionEditor({
   };
 
   const edit = (record: CmsRecord) => {
-    setDraft({ ...record });
+    setDraft(collection === "team" ? normalizeTeamMember(record) : { ...record });
     setEditingId(record.id);
     setMessage("");
     setDetachedImage("");
@@ -316,8 +323,8 @@ function CollectionEditor({
         {items.map((item) => (
           <div key={item.id} className={`flex items-center gap-2 rounded-2xl border p-3 ${editingId === item.id ? "border-[#ffb347]/50 bg-[#ffb347]/10" : "border-white/10 bg-slate-950/30"}`}>
             <button type="button" onClick={() => edit(item)} className="min-w-0 flex-1 text-left">
-              <span className="block truncate font-semibold text-white">{item.title || item.name || (item.year ? `${item.year} edition` : "Untitled")}</span>
-              <span className="mt-1 block truncate text-xs text-slate-400">{item.category || item.role || item.date || item.year || ""}</span>
+              <span className="block truncate font-semibold text-white">{item.title || item.name || item.position || (item.year ? `${item.year} edition` : "Untitled")}</span>
+              <span className="mt-1 block truncate text-xs text-slate-400">{item.position || item.category || item.role || item.date || item.year || ""}</span>
             </button>
             <button
               type="button"
@@ -551,6 +558,10 @@ export function AdminContentManager() {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [coverSaving, setCoverSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [teamYearInput, setTeamYearInput] = useState("");
+  const [teamArchiveMessage, setTeamArchiveMessage] = useState("");
+  const [teamArchiveError, setTeamArchiveError] = useState("");
+  const [teamTransitionBusy, setTeamTransitionBusy] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const updateRecords = async (collection: CollectionKey, record: CmsRecord) => {
@@ -623,6 +634,55 @@ export function AdminContentManager() {
       console.error("Unable to save AURA content.", error);
       setSaveError(error instanceof Error ? error.message : "Could not save changes to the database.");
       return false;
+    }
+  };
+
+  const createNewTeam = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const newYear = teamYearInput.trim();
+    const currentYear = content.teamYear || "2025-26";
+    const archives = content.teamArchives ?? [];
+    const archivedMembers = content.teamArchiveMembers ?? [];
+    if (!newYear || newYear.length > 50) {
+      setTeamArchiveError("Enter a team year or label of up to 50 characters.");
+      return;
+    }
+    if ([currentYear, ...archives.map((archive) => archive.year)].some(
+      (year) => year.trim().toLowerCase() === newYear.toLowerCase(),
+    )) {
+      setTeamArchiveError("That team year already exists. Choose a different year.");
+      return;
+    }
+    if (!window.confirm(
+      `Archive AURA Team ${currentYear} and start a new ${newYear} team? The current names, positions, details, and photos will be preserved.`,
+    )) return;
+
+    setTeamTransitionBusy(true);
+    setTeamArchiveError("");
+    setTeamArchiveMessage("");
+    const archiveId = newId();
+    try {
+      await saveContent({
+        ...content,
+        teamYear: newYear,
+        team: [],
+        teamArchives: [...archives, { id: archiveId, year: currentYear }],
+        teamArchiveMembers: [
+          ...archivedMembers,
+          ...content.team.map((member) => ({
+            ...normalizeTeamMember(member),
+            archiveId,
+          })),
+        ],
+      });
+      setTeamYearInput("");
+      setTeamArchiveMessage(`AURA Team ${currentYear} is archived. Add the ${newYear} team members below.`);
+      setSaveError("");
+    } catch (error) {
+      console.error("Unable to create a new AURA team.", error);
+      setTeamArchiveError(error instanceof Error ? error.message : "Could not archive the current team.");
+    } finally {
+      setTeamTransitionBusy(false);
     }
   };
 
@@ -1008,14 +1068,82 @@ export function AdminContentManager() {
           </details>
         </div>
       ) : activeCollection ? (
-        <CollectionEditor
-          key={activeCollection}
-          collection={activeCollection}
-          items={content[activeCollection]}
-          categories={content.galleryCategories}
-          onSave={(record) => updateRecords(activeCollection, record)}
-          onDelete={(id) => removeRecord(activeCollection, id)}
-        />
+        <>
+          {activeCollection === "team" ? (
+            <section className="mb-6 grid gap-5 lg:grid-cols-2">
+              <div className="rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
+                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Current team · AURA Team {content.teamYear || "2025-26"}</div>
+                <h3 className="mt-2 text-xl font-bold text-white">Start a new team</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                  The current team and its photos will be archived automatically before the new roster is started.
+                </p>
+                <form onSubmit={createNewTeam} className="mt-4 flex flex-wrap gap-2">
+                  <input
+                    value={teamYearInput}
+                    onChange={(event) => setTeamYearInput(event.target.value)}
+                    aria-label="New team year"
+                    placeholder="For example, 2026-27"
+                    maxLength={50}
+                    required
+                    disabled={teamTransitionBusy}
+                    className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={teamTransitionBusy}
+                    className="rounded-xl bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-50"
+                  >
+                    {teamTransitionBusy ? "Archiving…" : "Archive & start"}
+                  </button>
+                </form>
+                {teamArchiveError ? <p role="alert" className="mt-3 text-sm text-red-200">{teamArchiveError}</p> : null}
+                {teamArchiveMessage ? <p role="status" className="mt-3 text-sm text-emerald-200">{teamArchiveMessage}</p> : null}
+              </div>
+
+              <div className="rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
+                <h3 className="text-xl font-bold text-white">Previous teams</h3>
+                <p className="mt-2 text-sm text-slate-300">Archived rosters remain available on the public Team page.</p>
+                <div className="mt-4 space-y-2">
+                  {(content.teamArchives ?? []).slice().reverse().map((archive) => {
+                    const members = (content.teamArchiveMembers ?? []).filter(
+                      (member) => member.archiveId === archive.id,
+                    );
+                    return (
+                      <details key={archive.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                        <summary className="cursor-pointer font-semibold text-white">
+                          AURA Team {archive.year} <span className="text-xs font-normal text-slate-400">· {members.length} members</span>
+                        </summary>
+                        {members.length ? (
+                          <ul className="mt-3 space-y-2 text-sm text-slate-300">
+                            {members.map((member) => (
+                              <li key={member.id}>
+                                {getTeamMemberPosition(member)}
+                                {getTeamMemberName(member) ? ` · ${getTeamMemberName(member)}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-3 text-sm text-slate-400">No member profiles were saved for this year.</p>
+                        )}
+                      </details>
+                    );
+                  })}
+                  {(content.teamArchives ?? []).length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">No previous teams yet.</p>
+                  ) : null}
+                </div>
+              </div>
+            </section>
+          ) : null}
+          <CollectionEditor
+            key={activeCollection === "team" ? `team-${content.teamYear || "2025-26"}` : activeCollection}
+            collection={activeCollection}
+            items={content[activeCollection]}
+            categories={content.galleryCategories}
+            onSave={(record) => updateRecords(activeCollection, record)}
+            onDelete={(id) => removeRecord(activeCollection, id)}
+          />
+        </>
       ) : (
         <AboutEditor
           key={`${panel}-${loaded}`}

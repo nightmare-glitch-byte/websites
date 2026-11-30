@@ -57,7 +57,12 @@ export async function writeCmsContent(content: CmsContent): Promise<boolean> {
       const currentContent = await database.query("SELECT id FROM site_content WHERE id = 1 FOR UPDATE");
       if (!currentContent.rowCount) throw new Error("The PostgreSQL content record is missing.");
 
-      const mediaIds = [...content.galleryItems, ...content.aurathonEditions, ...content.team]
+      const mediaIds = [
+        ...content.galleryItems,
+        ...content.aurathonEditions,
+        ...content.team,
+        ...(content.teamArchiveMembers ?? []),
+      ]
         .map((item) => item.image)
         .filter((image) => image.startsWith("/api/media/"))
         .map((image) => image.slice("/api/media/".length));
