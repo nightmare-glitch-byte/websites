@@ -67,7 +67,7 @@ Only configure the production HSTS header after the public domain is served over
 
 The upload flow requests a five-minute, one-object presigned URL from the Worker, sends the image directly from the browser to the private R2 bucket, then verifies object size, MIME metadata, and file signature before recording it in PostgreSQL. This keeps image bytes out of the Worker request. R2 CORS must permit `PUT` with `Content-Type` from the exact site origin. Never put S3 access keys in browser code; only the short-lived signed URL is returned to the browser.
 
-In the admin dashboard, create folders in **Gallery folders & photos**, then upload photos into a selected folder. In **Events**, edit the title, date, location, and description, and optionally link the event to a gallery folder. Public event cards link to the matching gallery folder. The dedicated admin login and linked event-gallery workflow are in the current source and require deployment.
+In the admin dashboard, follow **1. Add event** and **2. Add photos**. Every event gets its own gallery folder automatically. In Step 2, select an event, then choose one or more files in the system file picker; each image uploads directly to that event and publishes immediately. Advanced photo editing remains available below the upload step. Public event cards link to the matching gallery folder. The guided admin and event-gallery workflow is in the current source and requires deployment.
 
 An administrator can remove an image from its CMS item, save that change, then delete the now-unreferenced image from storage. The delete handler checks all saved CMS image references before removing the R2 object and its PostgreSQL metadata; it refuses to delete media still used by website content.
 

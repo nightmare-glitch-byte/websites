@@ -13,7 +13,7 @@ The AURA site is built with Next.js. Its admin editor, approved-member login, Po
 
 Open `http://localhost:3000/login` for member sign-in or `/admin/login` for administrator sign-in. Create the first administrator with `npm run admin:create`. Local development allows member registration; accounts remain pending until an administrator approves them.
 
-In the admin dashboard, use **Gallery folders & photos** to create folders and upload images. Use **Events** to update event details and optionally link each event to a gallery folder; its public event card links to that filtered gallery.
+In the admin dashboard, follow **1. Add event** and **2. Add photos**. Each event gets its own gallery folder automatically. In Step 2, select an event and choose one or more files; each photo uploads directly to that event and publishes immediately. Advanced photo editing is tucked away below the upload step.
 
 The production site is hosted at https://aura.devstackhq.workers.dev using Cloudflare Workers, Hyperdrive, and R2. `wrangler.jsonc` contains the Worker, Hyperdrive and cache-bucket bindings, and non-secret media settings. Keep R2 access keys and `AUTH_RATE_LIMIT_SECRET` in Worker secrets, never in source control. The `aura-media` bucket is separate from the `aura-next-cache` bucket.
 

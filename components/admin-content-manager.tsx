@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import { type CmsRecord } from "@/lib/cms-content";
 import { useCmsContent } from "@/components/use-cms-content";
@@ -26,7 +26,6 @@ const collectionFields: Record<CollectionKey, EditorField[]> = {
     { key: "date", label: "Date or timing", required: true },
     { key: "location", label: "Location" },
     { key: "summary", label: "Event description", multiline: true, required: true },
-    { key: "galleryFolder", label: "Event gallery folder" },
   ],
   departments: [
     { key: "name", label: "Department name", required: true },
@@ -62,15 +61,96 @@ const collectionLabels: Record<CollectionKey, string> = {
   team: "Team",
 };
 
-const panelNames = ["Gallery folders & photos", "Events", "Departments", "AURATHON editions", "AURA copy", "Team"] as const;
+const panelNames = ["1. Add event", "2. Add photos", "Departments", "AURATHON editions", "AURA copy", "Team"] as const;
 type PanelName = (typeof panelNames)[number];
 
 function makeBlankRecord(fields: EditorField[]): CmsRecord {
   return Object.fromEntries([["id", ""], ...fields.map(({ key }) => [key, ""])]) as CmsRecord;
 }
 
+async function uploadImage(file: File) {
+  const prepareResponse = await fetch("/api/media/upload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mimeType: file.type, size: file.size }),
+  });
+  const prepareBody: unknown = await prepareResponse.json();
+  if (!prepareResponse.ok) {
+    const message = prepareBody && typeof prepareBody === "object" && "error" in prepareBody
+      ? String(prepareBody.error)
+      : "Could not prepare this image upload.";
+    throw new Error(message);
+  }
+  if (
+    !prepareBody ||
+    typeof prepareBody !== "object" ||
+    !("id" in prepareBody) ||
+    typeof prepareBody.id !== "string" ||
+    !("uploadUrl" in prepareBody) ||
+    typeof prepareBody.uploadUrl !== "string" ||
+    !("headers" in prepareBody) ||
+    !prepareBody.headers ||
+    typeof prepareBody.headers !== "object" ||
+    !("Content-Type" in prepareBody.headers) ||
+    typeof prepareBody.headers["Content-Type"] !== "string"
+  ) {
+    throw new Error("The server returned an invalid image upload authorization.");
+  }
+
+  const storageResponse = await fetch(prepareBody.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": prepareBody.headers["Content-Type"] },
+    body: file,
+  });
+  if (!storageResponse.ok) {
+    throw new Error("The image could not be uploaded to storage. Check the bucket's allowed origins and try again.");
+  }
+
+  const completeResponse = await fetch("/api/media/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: prepareBody.id }),
+  });
+  const completeBody: unknown = await completeResponse.json();
+  if (!completeResponse.ok) {
+    const message = completeBody && typeof completeBody === "object" && "error" in completeBody
+      ? String(completeBody.error)
+      : "Could not finish registering this image.";
+    throw new Error(message);
+  }
+  if (
+    !completeBody ||
+    typeof completeBody !== "object" ||
+    !("id" in completeBody) ||
+    typeof completeBody.id !== "string" ||
+    !("url" in completeBody) ||
+    typeof completeBody.url !== "string"
+  ) {
+    throw new Error("The server returned an invalid completed image response.");
+  }
+
+  return { id: completeBody.id, url: completeBody.url };
+}
+
 function newId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function getUniqueEventFolder(title: string, categories: string[], events: CmsRecord[], excludedEventId: string) {
+  const base = title.trim().slice(0, 100) || "Event";
+  const usedFolders = new Set(categories.map((category) => category.toLowerCase()));
+  for (const event of events) {
+    if (event.id !== excludedEventId && event.galleryFolder) {
+      usedFolders.add(event.galleryFolder.toLowerCase());
+    }
+  }
+  if (!usedFolders.has(base.toLowerCase())) return base;
+
+  for (let suffix = 2; ; suffix += 1) {
+    const ending = ` (${suffix})`;
+    const candidate = `${base.slice(0, 100 - ending.length)}${ending}`;
+    if (!usedFolders.has(candidate.toLowerCase())) return candidate;
+  }
 }
 
 function getMediaId(image: string) {
@@ -97,6 +177,7 @@ function CollectionEditor({
   const [busy, setBusy] = useState(false);
   const [detachedImage, setDetachedImage] = useState("");
   const [detachedImageReady, setDetachedImageReady] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   const beginNew = () => {
     setDraft(makeBlankRecord(fields));
@@ -189,124 +270,86 @@ function CollectionEditor({
         </div>
         {fields.map((field) => (
           <div key={field.key}>
-            <label className="block text-sm font-medium text-slate-300">
-              {field.label}
-            {field.multiline ? (
-              <textarea
-                rows={field.key === "faqs" ? 5 : 3}
-                required={field.required}
-                value={draft[field.key] ?? ""}
-                onChange={(event) => updateField(field.key, event.target.value)}
-                className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
-              />
-            ) : field.key === "category" || field.key === "galleryFolder" ? (
-              <select
-                required={field.required}
-                value={draft[field.key] ?? ""}
-                onChange={(event) => updateField(field.key, event.target.value)}
-                className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
-              >
-                <option value="">{field.required ? "Select a gallery folder" : "No gallery folder"}</option>
-                {categories.map((category) => <option key={category} value={category}>{category}</option>)}
-              </select>
-            ) : (
-              <input
-                type={field.key === "year" ? "number" : "text"}
-                min={field.key === "year" ? "1900" : undefined}
-                max={field.key === "year" ? "9999" : undefined}
-                step={field.key === "year" ? "1" : undefined}
-                required={field.required}
-                value={draft[field.key] ?? ""}
-                onChange={(event) => updateField(field.key, event.target.value)}
-                className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
-              />
-            )}
             {field.key === "image" ? (
-              <span className="mt-2 flex flex-wrap items-center gap-3">
+              <div>
+                <div className="text-sm font-medium text-slate-300">{field.label}</div>
+                <span className="mt-2 flex flex-wrap items-center gap-3">
                 <span className="text-xs text-slate-400">Choose a PNG, JPEG, WebP, or GIF up to 10 MB. Images upload directly to private storage.</span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs text-white">
-                  <ImagePlus size={14} />
-                  Choose image
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    aria-label="Upload image"
-                    disabled={busy}
-                    className="max-w-[150px] text-xs file:sr-only"
-                    onChange={async (event) => {
-                      const input = event.currentTarget;
-                      const file = input.files?.[0];
-                      if (!file) return;
-                      if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || file.size > 10 * 1024 * 1024) {
-                        setMessage("Choose a PNG, JPEG, WebP, or GIF image no larger than 10 MB.");
-                        input.value = "";
-                        return;
-                      }
-                      setBusy(true);
-                      try {
-                        const prepareResponse = await fetch("/api/media/upload", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ mimeType: file.type, size: file.size }),
-                        });
-                        const prepareBody: unknown = await prepareResponse.json();
-                        if (!prepareResponse.ok) {
-                          const errorMessage = prepareBody && typeof prepareBody === "object" && "error" in prepareBody ? String(prepareBody.error) : "Could not prepare this image upload.";
-                          throw new Error(errorMessage);
-                        }
-                        if (
-                          !prepareBody ||
-                          typeof prepareBody !== "object" ||
-                          !("id" in prepareBody) ||
-                          typeof prepareBody.id !== "string" ||
-                          !("uploadUrl" in prepareBody) ||
-                          typeof prepareBody.uploadUrl !== "string" ||
-                          !("headers" in prepareBody) ||
-                          !prepareBody.headers ||
-                          typeof prepareBody.headers !== "object" ||
-                          !("Content-Type" in prepareBody.headers) ||
-                          typeof prepareBody.headers["Content-Type"] !== "string"
-                        ) {
-                          throw new Error("The server returned an invalid image upload authorization.");
-                        }
-
-                        const storageResponse = await fetch(prepareBody.uploadUrl, {
-                          method: "PUT",
-                          headers: { "Content-Type": prepareBody.headers["Content-Type"] },
-                          body: file,
-                        });
-                        if (!storageResponse.ok) {
-                          throw new Error("The image could not be uploaded to storage. Check the bucket's allowed origins and try again.");
-                        }
-
-                        const completeResponse = await fetch("/api/media/complete", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ id: prepareBody.id }),
-                        });
-                        const completeBody: unknown = await completeResponse.json();
-                        if (!completeResponse.ok) {
-                          const errorMessage = completeBody && typeof completeBody === "object" && "error" in completeBody ? String(completeBody.error) : "Could not finish registering this image.";
-                          throw new Error(errorMessage);
-                        }
-                        if (!completeBody || typeof completeBody !== "object" || !("url" in completeBody) || typeof completeBody.url !== "string") {
-                          throw new Error("The server returned an invalid completed image response.");
-                        }
-                        updateField(field.key, completeBody.url);
-                        setMessage("Image uploaded to private storage. Save the item to publish it.");
-                      } catch (error) {
-                        console.error("Unable to upload image.", error);
-                        setMessage(error instanceof Error ? error.message : "Could not upload this image.");
-                      } finally {
-                        setBusy(false);
-                        input.value = "";
-                      }
-                    }}
-                  />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => imageInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-white hover:border-white/30 disabled:opacity-50"
+                >
+                  <ImagePlus size={14} /> Choose image
+                </button>
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  aria-label="Upload image"
+                  disabled={busy}
+                  className="sr-only"
+                  onChange={async (event) => {
+                    const input = event.currentTarget;
+                    const file = input.files?.[0];
+                    if (!file) return;
+                    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+                      setMessage("Choose a PNG, JPEG, WebP, or GIF image no larger than 10 MB.");
+                      input.value = "";
+                      return;
+                    }
+                    setBusy(true);
+                    try {
+                      const uploaded = await uploadImage(file);
+                      updateField(field.key, uploaded.url);
+                      setMessage("Image uploaded to private storage. Save the item to publish it.");
+                    } catch (error) {
+                      console.error("Unable to upload image.", error);
+                      setMessage(error instanceof Error ? error.message : "Could not upload this image.");
+                    } finally {
+                      setBusy(false);
+                      input.value = "";
+                    }
+                  }}
+                />
                 </span>
-              </span>
-            ) : null}
-            </label>
+              </div>
+            ) : (
+              <label className="block text-sm font-medium text-slate-300">
+                {field.label}
+                {field.multiline ? (
+                  <textarea
+                    rows={field.key === "faqs" ? 5 : 3}
+                    required={field.required}
+                    value={draft[field.key] ?? ""}
+                    onChange={(event) => updateField(field.key, event.target.value)}
+                    className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                  />
+                ) : field.key === "category" || field.key === "galleryFolder" ? (
+                  <select
+                    required={field.required}
+                    value={draft[field.key] ?? ""}
+                    onChange={(event) => updateField(field.key, event.target.value)}
+                    className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                  >
+                    <option value="">{field.required ? "Select a gallery folder" : "No gallery folder"}</option>
+                    {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    type={field.key === "year" ? "number" : "text"}
+                    min={field.key === "year" ? "1900" : undefined}
+                    max={field.key === "year" ? "9999" : undefined}
+                    step={field.key === "year" ? "1" : undefined}
+                    required={field.required}
+                    value={draft[field.key] ?? ""}
+                    onChange={(event) => updateField(field.key, event.target.value)}
+                    className="mt-2 w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                  />
+                )}
+              </label>
+            )}
             {field.key === "image" ? (
               <div className="mt-2 flex flex-wrap gap-2">
                 {getMediaId(draft[field.key] ?? "") ? (
@@ -414,21 +457,53 @@ function AboutEditor({ values, onSave }: { values: Record<string, string>; onSav
 
 export function AdminContentManager() {
   const { content, saveContent, storageError, loaded } = useCmsContent();
-  const [panel, setPanel] = useState<PanelName>("Gallery folders & photos");
+  const [panel, setPanel] = useState<PanelName>("1. Add event");
   const [categoryName, setCategoryName] = useState("");
   const [categoryMessage, setCategoryMessage] = useState("");
+  const [selectedEventId, setSelectedEventId] = useState("");
+  const [uploadMessage, setUploadMessage] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState("");
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const updateRecords = async (collection: CollectionKey, record: CmsRecord) => {
     const items = content[collection];
     const exists = items.some((item) => item.id === record.id);
+    const existingRecord = exists ? items.find((item) => item.id === record.id) : undefined;
+    let updatedRecord = record;
+    let updatedCategories = content.galleryCategories;
+    if (collection === "events") {
+      const requestedFolder = record.galleryFolder?.trim() || existingRecord?.galleryFolder?.trim();
+      const folderIsUsedByAnotherEvent = requestedFolder
+        ? content.events.some(
+            (event) =>
+              event.id !== record.id &&
+              event.galleryFolder?.trim().toLowerCase() === requestedFolder.toLowerCase(),
+          )
+        : false;
+      const folder = requestedFolder && !folderIsUsedByAnotherEvent
+        ? updatedCategories.find((category) => category.toLowerCase() === requestedFolder.toLowerCase()) || requestedFolder
+        : getUniqueEventFolder(record.title, updatedCategories, content.events, record.id);
+      updatedRecord = { ...record, galleryFolder: folder };
+      if (!updatedCategories.some((category) => category.toLowerCase() === folder.toLowerCase())) {
+        updatedCategories = [...updatedCategories, folder];
+      }
+    }
+
     try {
       await saveContent({
         ...content,
+        galleryCategories: updatedCategories,
         [collection]: exists
-          ? items.map((item) => item.id === record.id ? record : item)
-          : [...items, record],
+          ? items.map((item) => item.id === updatedRecord.id ? updatedRecord : item)
+          : [...items, updatedRecord],
       });
+      if (collection === "events") {
+        setSelectedEventId(updatedRecord.id);
+        setUploadMessage(`Event saved. Its gallery folder is “${updatedRecord.galleryFolder}”.`);
+      }
       setSaveError("");
       return true;
     } catch (error) {
@@ -441,6 +516,10 @@ export function AdminContentManager() {
   const removeRecord = async (collection: CollectionKey, id: string) => {
     try {
       await saveContent({ ...content, [collection]: content[collection].filter((item) => item.id !== id) });
+      if (collection === "events" && selectedEventId === id) {
+        setSelectedEventId("");
+        setUploadMessage("");
+      }
       setSaveError("");
     } catch (error) {
       console.error("Unable to delete AURA content.", error);
@@ -464,7 +543,7 @@ export function AdminContentManager() {
       await saveContent({ ...content, galleryCategories: [...content.galleryCategories, name] });
       setCategoryName("");
       setSaveError("");
-      setCategoryMessage("Folder added to the database.");
+      setCategoryMessage("Folder created.");
     } catch (error) {
       console.error("Unable to save gallery category.", error);
       setSaveError(error instanceof Error ? error.message : "Could not save this category to the database.");
@@ -472,9 +551,104 @@ export function AdminContentManager() {
     }
   };
 
+  const uploadPhotos = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0) return;
+
+    const selectedEvent = content.events.find((event) => event.id === selectedEventId);
+    if (!selectedEvent) {
+      setUploadError("Select an event first. You can create one in Step 1.");
+      input.value = "";
+      return;
+    }
+    const unsupportedFile = files.find(
+      (file) =>
+        !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) ||
+        file.size > 10 * 1024 * 1024,
+    );
+    if (unsupportedFile) {
+      setUploadError(`${unsupportedFile.name}: choose a PNG, JPEG, WebP, or GIF image up to 10 MB.`);
+      input.value = "";
+      return;
+    }
+
+    setUploadBusy(true);
+    setUploadError("");
+    setUploadMessage("");
+    let nextContent = content;
+    let uploadedCount = 0;
+    try {
+      let eventFolder = selectedEvent.galleryFolder?.trim();
+      const folderUsedByAnotherEvent = content.events.some(
+        (event) =>
+          event.id !== selectedEvent.id &&
+          event.galleryFolder?.trim().toLowerCase() === eventFolder?.toLowerCase(),
+      );
+      const eventFolderCategoryExists = eventFolder && nextContent.galleryCategories.some(
+        (category) => category.toLowerCase() === eventFolder?.toLowerCase(),
+      );
+      if (!eventFolder || folderUsedByAnotherEvent || !eventFolderCategoryExists) {
+        eventFolder = getUniqueEventFolder(selectedEvent.title, nextContent.galleryCategories, nextContent.events, selectedEvent.id);
+        const updatedEvent = { ...selectedEvent, galleryFolder: eventFolder };
+        nextContent = {
+          ...nextContent,
+          galleryCategories: [...nextContent.galleryCategories, eventFolder],
+          events: nextContent.events.map((event) => event.id === selectedEvent.id ? updatedEvent : event),
+        };
+        await saveContent(nextContent);
+      }
+
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        setUploadProgress(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
+        const uploaded = await uploadImage(file);
+        const event = nextContent.events.find((item) => item.id === selectedEvent.id);
+        const photo: CmsRecord = {
+          id: newId(),
+          title: file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Untitled photo",
+          category: eventFolder,
+          meta: event ? `${event.title}${event.date ? ` · ${event.date}` : ""}` : "",
+          image: uploaded.url,
+        };
+        nextContent = {
+          ...nextContent,
+          galleryItems: [...nextContent.galleryItems, photo],
+        };
+        try {
+          await saveContent(nextContent);
+        } catch (saveError) {
+          let cleanupResponse: Response;
+          try {
+            cleanupResponse = await fetch(`/api/media/${uploaded.id}`, { method: "DELETE" });
+          } catch (cleanupError) {
+            const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : "The cleanup request failed.";
+            throw new Error(`Could not publish ${file.name}; the uploaded image may need cleanup: ${cleanupMessage}`);
+          }
+          if (!cleanupResponse.ok) {
+            throw new Error(`Could not confirm publishing ${file.name}; cleanup returned HTTP ${cleanupResponse.status}. Refresh the gallery before trying again.`);
+          }
+          throw saveError;
+        }
+        uploadedCount += 1;
+      }
+      setUploadMessage(`${uploadedCount} ${uploadedCount === 1 ? "photo" : "photos"} added to “${selectedEvent.title}” and published.`);
+    } catch (error) {
+      console.error("Unable to upload gallery photos.", error);
+      const message = error instanceof Error ? error.message : "Could not upload the selected photos.";
+      setUploadError(uploadedCount > 0
+        ? `${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} were published before the upload stopped: ${message}`
+        : message);
+    } finally {
+      setUploadBusy(false);
+      setUploadProgress("");
+      input.value = "";
+    }
+  };
+
   const collectionsByPanel: Record<PanelName, CollectionKey | null> = {
-    "Gallery folders & photos": "galleryItems",
-    Events: "events",
+    "1. Add event": "events",
+    "2. Add photos": null,
     Departments: "departments",
     "AURATHON editions": "aurathonEditions",
     "AURA copy": null,
@@ -507,52 +681,115 @@ export function AdminContentManager() {
         ))}
       </div>
 
-      {panel === "Gallery folders & photos" ? (
-        <div className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <h3 className="font-bold text-white">Gallery folders</h3>
-          <p className="mt-2 text-sm leading-6 text-slate-300">
-            Create a folder such as “Events” or a specific event name, then add photos and choose that folder. Event names, dates, locations, and descriptions can be edited in the Events tab.
-          </p>
-          <form onSubmit={addCategory} className="mt-3 flex flex-wrap gap-2">
-            <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} aria-label="New gallery folder" placeholder="New folder (e.g. Events)" className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-2 text-sm text-white" />
-            <button type="submit" className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold text-white"><Plus size={15} /> Create folder</button>
-          </form>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {content.galleryCategories.map((category) => (
-              <span key={category} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/40 px-3 py-1.5 text-xs text-slate-200">
-                {category}
-                <button type="button" aria-label={`Remove ${category} folder`} onClick={async () => {
-                  if (
-                    content.galleryItems.some((item) => item.category === category) ||
-                    content.events.some((item) => item.galleryFolder === category)
-                  ) {
-                    setCategoryMessage("Move the photos and unlink events from this folder before removing it.");
-                    return;
-                  }
-                  try {
-                    await saveContent({ ...content, galleryCategories: content.galleryCategories.filter((item) => item !== category) });
-                    setSaveError("");
-                    setCategoryMessage("Folder removed.");
-                  } catch (error) {
-                    console.error("Unable to remove gallery category.", error);
-                    setSaveError(error instanceof Error ? error.message : "Could not save the folder change.");
-                    setCategoryMessage("Could not save the folder change.");
-                  }
-                }} className="font-bold text-slate-400 hover:text-red-300">×</button>
-              </span>
-            ))}
-          </div>
-          {categoryMessage ? <p role="status" className="mt-3 text-xs text-[#ffdca8]">{categoryMessage}</p> : null}
-        </div>
-      ) : null}
-
-      {panel === "Events" ? (
+      {panel === "1. Add event" ? (
         <p className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm leading-6 text-slate-300">
-          Update event details here and optionally connect each event to a gallery folder. Create folders in “Gallery folders & photos” first; linked events will show a direct link to their photos.
+          Step 1: Enter the event name, date, location, and description. Saving creates a matching photo folder automatically. Then open Step 2 to upload its photos.
         </p>
       ) : null}
 
-      {activeCollection ? (
+      {panel === "2. Add photos" ? (
+        <div className="space-y-5">
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Step 2 of 2</div>
+            <h3 className="mt-2 text-xl font-bold text-white">Choose an event, then choose photos</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-300">
+              Each event has its own folder. Select an existing event or create one in Step 1, then choose one or more images; each image is added directly to that event and published automatically.
+            </p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto]">
+              <label className="block text-sm font-medium text-slate-300">
+                Event
+                <select
+                  value={selectedEventId}
+                  onChange={(event) => {
+                    setSelectedEventId(event.target.value);
+                    setUploadError("");
+                    setUploadMessage("");
+                  }}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-white"
+                >
+                  <option value="">Select an event</option>
+                  {content.events.map((event) => (
+                    <option key={event.id} value={event.id}>
+                      {event.title}{event.date ? ` · ${event.date}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={uploadBusy || !content.events.some((event) => event.id === selectedEventId)}
+                  onClick={() => uploadInputRef.current?.click()}
+                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                >
+                  <ImagePlus size={17} /> {uploadBusy ? "Uploading…" : "Choose photos"}
+                </button>
+                <input
+                  ref={uploadInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  aria-label="Choose gallery photos"
+                  disabled={uploadBusy}
+                  className="sr-only"
+                  onChange={uploadPhotos}
+                />
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-slate-400">PNG, JPEG, WebP, or GIF · up to 10 MB per image</p>
+            {uploadProgress ? <p role="status" className="mt-4 text-sm text-[#ffdca8]">{uploadProgress}</p> : null}
+            {uploadError ? <p role="alert" className="mt-4 rounded-xl border border-red-300/20 bg-red-300/10 p-3 text-sm text-red-200">{uploadError}</p> : null}
+            {uploadMessage ? <p role="status" className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-300/10 p-3 text-sm text-emerald-100">{uploadMessage}</p> : null}
+          </section>
+
+          <details className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <summary className="cursor-pointer font-semibold text-white">Create or manage folders</summary>
+            <form onSubmit={addCategory} className="mt-4 flex flex-wrap gap-2">
+              <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} aria-label="New gallery folder" placeholder="Folder name" className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-2 text-sm text-white" />
+              <button type="submit" className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold text-white"><Plus size={15} /> Create folder</button>
+            </form>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {content.galleryCategories.map((folder) => (
+                <span key={folder} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/40 px-3 py-1.5 text-xs text-slate-200">
+                  {folder}
+                  <button type="button" aria-label={`Remove ${folder} folder`} onClick={async () => {
+                    if (
+                      content.galleryItems.some((item) => item.category === folder) ||
+                      content.events.some((item) => item.galleryFolder === folder)
+                    ) {
+                      setCategoryMessage("Move the photos and unlink events from this folder before removing it.");
+                      return;
+                    }
+                    try {
+                      await saveContent({ ...content, galleryCategories: content.galleryCategories.filter((item) => item !== folder) });
+                      setSaveError("");
+                      setCategoryMessage("Folder removed.");
+                    } catch (error) {
+                      console.error("Unable to remove gallery folder.", error);
+                      setSaveError(error instanceof Error ? error.message : "Could not save the folder change.");
+                      setCategoryMessage("Could not save the folder change.");
+                    }
+                  }} className="font-bold text-slate-400 hover:text-red-300">×</button>
+                </span>
+              ))}
+            </div>
+            {categoryMessage ? <p role="status" className="mt-3 text-xs text-[#ffdca8]">{categoryMessage}</p> : null}
+          </details>
+
+          <details className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <summary className="cursor-pointer font-semibold text-white">Advanced: edit photo titles or remove photos</summary>
+            <div className="mt-4">
+              <CollectionEditor
+                collection="galleryItems"
+                items={content.galleryItems}
+                categories={content.galleryCategories}
+                onSave={(record) => updateRecords("galleryItems", record)}
+                onDelete={(id) => removeRecord("galleryItems", id)}
+              />
+            </div>
+          </details>
+        </div>
+      ) : activeCollection ? (
         <CollectionEditor
           key={activeCollection}
           collection={activeCollection}
