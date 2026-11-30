@@ -6,12 +6,15 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, LockKeyhole, ShieldCheck } from "lucide-react";
 
 type Mode = "login" | "register";
+type MemberAuthFormProps = {
+  registrationEnabled: boolean;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-export function MemberAuthForm() {
+export function MemberAuthForm({ registrationEnabled }: MemberAuthFormProps) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("login");
   const [message, setMessage] = useState("");
@@ -48,7 +51,16 @@ export function MemberAuthForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result: unknown = await response.json();
+      const responseText = await response.text();
+      let result: unknown;
+      try {
+        result = responseText ? JSON.parse(responseText) : null;
+      } catch {
+        if (!response.ok) {
+          throw new Error(`The server could not complete the request (${response.status}). Please try again.`);
+        }
+        throw new Error("The server returned an invalid response.");
+      }
       const body = isRecord(result) ? result : {};
       if (!response.ok) {
         throw new Error(typeof body.error === "string" ? body.error : "The request could not be completed.");
@@ -137,16 +149,15 @@ export function MemberAuthForm() {
           </button>
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
-            <button type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setMessage(""); setError(""); }} className="text-[#8feaf0]">
-              {mode === "login" ? "New member? Register" : "Already registered? Sign in"}
-            </button>
+            {registrationEnabled ? (
+              <button type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setMessage(""); setError(""); }} className="text-[#8feaf0]">
+                {mode === "login" ? "New member? Register" : "Already registered? Sign in"}
+              </button>
+            ) : (
+              <span>New member registration is currently closed.</span>
+            )}
             <Link href="/join" className="text-slate-300 hover:text-white">About membership</Link>
           </div>
-          {mode === "login" ? (
-            <p className="text-xs leading-5 text-slate-400">
-              First-time local setup: create the administrator account from a terminal with <code>npm run admin:create</code>.
-            </p>
-          ) : null}
           <p className="inline-flex items-center gap-2 text-xs text-slate-400"><ShieldCheck size={14} /> Accounts are stored securely in the website database.</p>
         </form>
       </div>

@@ -30,7 +30,8 @@
   "vars": {
     "S3_REGION": "auto",
     "S3_BUCKET": "aura-media",
-    "S3_FORCE_PATH_STYLE": "true"
+    "S3_FORCE_PATH_STYLE": "true",
+    "S3_ENDPOINT": "https://b41649389dfb9acd5cfd2476209aae5b.r2.cloudflarestorage.com"
   },
   "observability": {
     "enabled": true

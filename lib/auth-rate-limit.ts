@@ -10,6 +10,13 @@ export type RateLimitResult = {
   retryAfterSeconds: number;
 };
 
+export class AuthRateLimitConfigurationError extends Error {
+  constructor() {
+    super("Authentication rate limiting is not configured.");
+    this.name = "AuthRateLimitConfigurationError";
+  }
+}
+
 export function getClientAddress(request: Request) {
   const address =
     request.headers.get("x-real-ip")?.trim() ||
@@ -26,7 +33,7 @@ export async function consumeRateLimit(
 ): Promise<RateLimitResult> {
   const secret = process.env.AUTH_RATE_LIMIT_SECRET;
   if (!secret || secret.length < 32) {
-    throw new Error("AUTH_RATE_LIMIT_SECRET must contain at least 32 characters.");
+    throw new AuthRateLimitConfigurationError();
   }
 
   const keyHash = createHmac("sha256", secret)

@@ -1,4 +1,7 @@
 import { ArrowRight, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { connection } from "next/server";
+import { isPublicRegistrationEnabled } from "@/lib/public-registration";
 
 const benefits = [
   "Access to workshops, projects and technical sessions",
@@ -7,7 +10,12 @@ const benefits = [
   "Participation in events, research and community initiatives",
 ];
 
-export default function JoinPage() {
+export const instant = false;
+
+export default async function JoinPage() {
+  await connection();
+  const registrationEnabled = isPublicRegistrationEnabled();
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
       <section className="grid gap-10 lg:grid-cols-[1fr_0.8fr] lg:items-center">
@@ -32,27 +40,25 @@ export default function JoinPage() {
 
         <div className="rounded-[30px] border border-white/10 bg-[#091b2a] p-6 shadow-[0_25px_80px_rgba(7,17,28,0.55)]">
           <div className="space-y-4">
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">Full name</label>
-              <input className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none ring-0 placeholder:text-slate-400" placeholder="Your name" />
-            </div>
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">Email</label>
-              <input className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none ring-0 placeholder:text-slate-400" placeholder="name@example.com" />
-            </div>
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">Department interest</label>
-              <select className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none">
-                <option className="bg-slate-900">AI/ML</option>
-                <option className="bg-slate-900">Cybersecurity</option>
-                <option className="bg-slate-900">Data Science</option>
-                <option className="bg-slate-900">Research & Innovation</option>
-              </select>
-            </div>
-            <button type="button" className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-6 py-3 text-sm font-semibold text-slate-950">
-              Submit application <ArrowRight size={16} />
-            </button>
-            <p className="text-center text-xs text-slate-400">Applications are reviewed by authorized leads and administrators.</p>
+            {registrationEnabled ? (
+              <>
+                <p className="text-sm leading-6 text-slate-300">
+                  Create a member account to apply. An administrator reviews each registration before sign-in is enabled.
+                </p>
+                <Link href="/login" className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-6 py-3 text-sm font-semibold text-slate-950">
+                  Start registration <ArrowRight size={16} />
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="text-sm leading-6 text-slate-300">
+                  Member registration is currently closed. Existing approved members can still sign in.
+                </p>
+                <Link href="/login" className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-6 py-3 text-sm font-semibold text-slate-950">
+                  Members login <ArrowRight size={16} />
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </section>

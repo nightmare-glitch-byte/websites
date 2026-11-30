@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline";
 import { Pool } from "pg";
-import { initializeDatabase } from "../lib/database-schema.mjs";
+import { runDatabaseMigrations } from "../lib/database-schema.mjs";
 import { hashPassword } from "../lib/passwords.mjs";
 
 if (!process.env.DATABASE_URL) {
@@ -54,7 +54,7 @@ function askHidden(question) {
 }
 
 try {
-  await initializeDatabase(database);
+  await runDatabaseMigrations(database);
   const existingAdmin = await database.query("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1");
   if (existingAdmin.rowCount) {
     throw new Error("An administrator already exists in this PostgreSQL database. Admin setup is already complete.");

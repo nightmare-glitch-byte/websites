@@ -1,4 +1,4 @@
-import { readCmsContent, withDatabase, writeCmsContent } from "@/lib/database";
+import { readCmsContent, writeCmsContent } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser, validateCmsPayload } from "@/lib/http";
 import { isCmsContent } from "@/lib/cms-content";
 
@@ -39,24 +39,7 @@ export async function PUT(request: Request) {
     return errorResponse("Upload images using the admin editor before saving them.", 400);
   }
 
-  const referencedMedia = [
-    ...content.galleryItems,
-    ...content.aurathonEditions,
-    ...content.team,
-  ].map((item) => item.image).filter(Boolean);
-  const mediaIds = referencedMedia.map((image) => image.slice("/api/media/".length));
-  if (mediaIds.length) {
-    const existingMedia = await withDatabase((database) =>
-      database.query<{ count: string }>(
-        "SELECT COUNT(*) AS count FROM media WHERE id = ANY($1::text[])",
-        [mediaIds],
-      ),
-    );
-    if (Number(existingMedia.rows[0]?.count) !== new Set(mediaIds).size) {
-      return errorResponse("One or more selected images are not present in local media storage.", 400);
-    }
-  }
-
-  await writeCmsContent(content);
+  const saved = await writeCmsContent(content);
+  if (!saved) return errorResponse("One or more selected images are not present in local media storage.", 400);
   return Response.json({ content });
 }

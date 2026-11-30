@@ -3,7 +3,7 @@ import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
-import { initializeDatabase } from "../lib/database-schema.mjs";
+import { runDatabaseMigrations } from "../lib/database-schema.mjs";
 
 const dataDirectory = path.resolve(process.env.AURA_DATA_DIR || path.join(process.cwd(), ".aura-data"));
 const sqlitePath = path.join(dataDirectory, "aura.sqlite");
@@ -25,7 +25,7 @@ const objectStorage = new S3Client({
 });
 
 try {
-  await initializeDatabase(target);
+  await runDatabaseMigrations(target);
   const existingData = await target.query(`
     SELECT
       (SELECT COUNT(*) FROM users) +

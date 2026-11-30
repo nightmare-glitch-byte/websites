@@ -11,9 +11,13 @@ The AURA site is built with Next.js. Its admin editor, approved-member login, Po
 5. Create your administrator: `npm run admin:create`.
 6. Run the site: `npm run dev`.
 
-Open `http://localhost:3000` and choose **Members login**. Members can register but must be approved by the administrator before they can sign in.
+Open `http://localhost:3000` and choose **Members login**. Local development allows member registration; accounts remain pending until an administrator approves them.
 
-For Cloudflare, the site uses a Worker named `aura` for the Next.js runtime, Hyperdrive for PostgreSQL, and R2 for media and Next.js cache storage. Enable R2 and create the `aura-media` and `aura-next-cache` buckets before deploying. Create a Hyperdrive configuration and replace the all-zero placeholder ID in `wrangler.jsonc` with its real ID; deployment will fail until this is done. In Workers Builds, use `npm run build:worker` (not `npm run build`) as the build command, then `npx wrangler deploy` as the deploy command. Follow [LOCAL-SETUP.md](./LOCAL-SETUP.md) before creating resources or deploying. Do not commit provider credentials.
+The production site is hosted at https://aura.devstackhq.workers.dev using Cloudflare Workers, Hyperdrive, and R2. `wrangler.jsonc` contains the Worker, Hyperdrive and cache-bucket bindings, and non-secret media settings. Keep R2 access keys and `AUTH_RATE_LIMIT_SECRET` in Worker secrets, never in source control. The `aura-media` bucket is separate from the `aura-next-cache` bucket.
+
+Production member registration is disabled by default in the current source; registration requires an administrator approval before a member can sign in. The additional production signup gate has passed local checks but has **not yet been deployed**. To intentionally reopen registration after deployment, set the Worker variable `PUBLIC_REGISTRATION_ENABLED=true`.
+
+In Workers Builds, use `npm run build:worker` (not `npm run build`) as the build command, then `npx wrangler deploy` as the deploy command. The GET-only hosted check is `npm run smoke:hosted -- https://aura.devstackhq.workers.dev`; it verifies public routes and the CMS read, not authenticated uploads or admin actions. Follow [LOCAL-SETUP.md](./LOCAL-SETUP.md) before deploying. Do not commit provider credentials.
 
 To bring forward existing local SQLite accounts, site content, and uploaded images, follow the migration instructions in [LOCAL-SETUP.md](./LOCAL-SETUP.md).
 

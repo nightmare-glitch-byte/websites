@@ -72,6 +72,10 @@ function newId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+function getMediaId(image: string) {
+  return /^\/api\/media\/([0-9a-f-]{36})$/i.exec(image)?.[1] ?? "";
+}
+
 function CollectionEditor({
   collection,
   items,
@@ -90,20 +94,30 @@ function CollectionEditor({
   const [editingId, setEditingId] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [detachedImage, setDetachedImage] = useState("");
+  const [detachedImageReady, setDetachedImageReady] = useState(false);
 
   const beginNew = () => {
     setDraft(makeBlankRecord(fields));
     setEditingId("");
     setMessage("");
+    setDetachedImage("");
+    setDetachedImageReady(false);
   };
 
   const edit = (record: CmsRecord) => {
     setDraft({ ...record });
     setEditingId(record.id);
     setMessage("");
+    setDetachedImage("");
+    setDetachedImageReady(false);
   };
 
   const updateField = (key: string, value: string) => {
+    if (key === "image" && draft.image && draft.image !== value && getMediaId(draft.image)) {
+      setDetachedImage(draft.image);
+      setDetachedImageReady(false);
+    }
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
@@ -122,6 +136,7 @@ function CollectionEditor({
       }
       setMessage("Changes saved to the database and published on the site.");
       setEditingId(editingId);
+      if (detachedImage) setDetachedImageReady(true);
       if (!editingId) setDraft(makeBlankRecord(fields));
     } catch (error) {
       console.error("Unable to save AURA content.", error);
@@ -172,8 +187,9 @@ function CollectionEditor({
           <h3 className="mt-2 text-xl font-bold text-white">{collectionLabels[collection]}</h3>
         </div>
         {fields.map((field) => (
-          <label key={field.key} className="block text-sm font-medium text-slate-300">
-            {field.label}
+          <div key={field.key}>
+            <label className="block text-sm font-medium text-slate-300">
+              {field.label}
             {field.multiline ? (
               <textarea
                 rows={field.key === "faqs" ? 5 : 3}
@@ -289,7 +305,59 @@ function CollectionEditor({
                 </span>
               </span>
             ) : null}
-          </label>
+            </label>
+            {field.key === "image" ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {getMediaId(draft[field.key] ?? "") ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => updateField(field.key, "")}
+                    className="rounded-full border border-white/10 px-3 py-2 text-xs text-slate-200 hover:border-white/30 disabled:opacity-50"
+                  >
+                    Remove image from this item
+                  </button>
+                ) : null}
+                {detachedImageReady && detachedImage && draft[field.key] !== detachedImage ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const mediaId = getMediaId(detachedImage);
+                      if (!mediaId || !window.confirm("Permanently delete this unused image from storage?")) return;
+                      setBusy(true);
+                      try {
+                        const response = await fetch(`/api/media/${mediaId}`, { method: "DELETE" });
+                        const responseText = await response.text();
+                        let body: unknown;
+                        try {
+                          body = responseText ? JSON.parse(responseText) : null;
+                        } catch {
+                          throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
+                        }
+                        if (!response.ok) {
+                          const errorMessage = body && typeof body === "object" && "error" in body
+                            ? String(body.error)
+                            : `Could not delete the image (HTTP ${response.status}).`;
+                          throw new Error(errorMessage);
+                        }
+                        setDetachedImage("");
+                        setDetachedImageReady(false);
+                        setMessage("Unused image and database record deleted.");
+                      } catch (error) {
+                        setMessage(error instanceof Error ? error.message : "Could not delete the image.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="rounded-full border border-red-300/20 px-3 py-2 text-xs text-red-200 hover:border-red-300/50 disabled:opacity-50"
+                  >
+                    Delete removed image from storage
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ))}
         {message ? <p role="status" className="text-sm text-[#ffdca8]">{message}</p> : null}
         <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">

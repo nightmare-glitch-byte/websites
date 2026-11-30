@@ -2,14 +2,27 @@ import { createSession, setSessionCookie } from "@/lib/auth";
 import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin } from "@/lib/http";
 import { verifyPassword } from "@/lib/passwords.mjs";
-import { consumeRateLimit, getClientAddress, rateLimitResponse } from "@/lib/auth-rate-limit";
+import {
+  AuthRateLimitConfigurationError,
+  consumeRateLimit,
+  getClientAddress,
+  rateLimitResponse,
+} from "@/lib/auth-rate-limit";
 
 const MAX_AUTH_REQUEST_BYTES = 8 * 1024;
 
 export async function POST(request: Request) {
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
 
-  const clientLimit = await consumeRateLimit("login-ip", getClientAddress(request), 30, 15 * 60 * 1000);
+  let clientLimit;
+  try {
+    clientLimit = await consumeRateLimit("login-ip", getClientAddress(request), 30, 15 * 60 * 1000);
+  } catch (error) {
+    if (error instanceof AuthRateLimitConfigurationError) {
+      return errorResponse("Authentication is temporarily unavailable. Please contact the site administrator.", 503);
+    }
+    throw error;
+  }
   if (!clientLimit.allowed) return rateLimitResponse(clientLimit.retryAfterSeconds);
 
   const contentLength = Number(request.headers.get("content-length") || 0);

@@ -1,5 +1,10 @@
+import { connection } from "next/server";
 import { MemberAuthForm } from "@/components/member-auth-form";
+import { isPublicRegistrationEnabled } from "@/lib/public-registration";
 
-export default function LoginPage() {
-  return <MemberAuthForm />;
+export const instant = false;
+
+export default async function LoginPage() {
+  await connection();
+  return <MemberAuthForm registrationEnabled={isPublicRegistrationEnabled()} />;
 }
