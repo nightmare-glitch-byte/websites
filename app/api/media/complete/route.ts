@@ -3,7 +3,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
 } from "@aws-sdk/client-s3";
-import { getDatabase } from "@/lib/database";
+import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getObjectStorage } from "@/lib/object-storage";
 
@@ -62,16 +62,17 @@ export async function POST(request: Request) {
     return errorResponse("The upload completion request is invalid.", 400);
   }
 
-  const database = await getDatabase();
-  const pendingResult = await database.query<{
-    filename: string;
-    mime_type: string;
-    size_bytes: string;
-  }>(
-    `SELECT filename, mime_type, size_bytes
-     FROM pending_media_uploads
-     WHERE id = $1 AND user_id = $2 AND expires_at > $3`,
-    [body.id, user.id, Date.now()],
+  const pendingResult = await withDatabase((database) =>
+    database.query<{
+      filename: string;
+      mime_type: string;
+      size_bytes: string;
+    }>(
+      `SELECT filename, mime_type, size_bytes
+       FROM pending_media_uploads
+       WHERE id = $1 AND user_id = $2 AND expires_at > $3`,
+      [body.id, user.id, Date.now()],
+    ),
   );
   const pending = pendingResult.rows[0];
   if (!pending) return errorResponse("This upload has expired or is no longer available. Choose the image again.", 410);
@@ -91,7 +92,9 @@ export async function POST(request: Request) {
     object.ContentType !== pending.mime_type
   ) {
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    await database.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]);
+    await withDatabase((database) =>
+      database.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]),
+    );
     return errorResponse("The uploaded image size or type did not match the selected file.", 415);
   }
 
@@ -108,41 +111,43 @@ export async function POST(request: Request) {
   const actualMimeType = detectImage(await signatureObject.Body.transformToByteArray());
   if (actualMimeType !== pending.mime_type) {
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    await database.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]);
+    await withDatabase((database) =>
+      database.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]),
+    );
     return errorResponse("The uploaded file content does not match a supported image format.", 415);
   }
 
-  const connection = await database.connect();
-  let transactionOpen = false;
-  try {
+  const completed = await withDatabase(async (connection) => {
     await connection.query("BEGIN");
-    transactionOpen = true;
-    const locked = await connection.query(
-      `SELECT id FROM pending_media_uploads
-       WHERE id = $1 AND user_id = $2 AND expires_at > $3
-       FOR UPDATE`,
-      [body.id, user.id, Date.now()],
-    );
-    if (!locked.rowCount) {
-      await connection.query("ROLLBACK");
-      transactionOpen = false;
-      return errorResponse("This upload has already been completed or expired.", 409);
-    }
+    let transactionOpen = true;
+    try {
+      const locked = await connection.query(
+        `SELECT id FROM pending_media_uploads
+         WHERE id = $1 AND user_id = $2 AND expires_at > $3
+         FOR UPDATE`,
+        [body.id, user.id, Date.now()],
+      );
+      if (!locked.rowCount) {
+        await connection.query("ROLLBACK");
+        transactionOpen = false;
+        return false;
+      }
 
-    await connection.query(
-      `INSERT INTO media (id, filename, mime_type, size_bytes, created_at)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [body.id, pending.filename, pending.mime_type, Number(pending.size_bytes), Date.now()],
-    );
-    await connection.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]);
-    await connection.query("COMMIT");
-    transactionOpen = false;
-  } catch (error) {
-    if (transactionOpen) await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
+      await connection.query(
+        `INSERT INTO media (id, filename, mime_type, size_bytes, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [body.id, pending.filename, pending.mime_type, Number(pending.size_bytes), Date.now()],
+      );
+      await connection.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]);
+      await connection.query("COMMIT");
+      transactionOpen = false;
+      return true;
+    } catch (error) {
+      if (transactionOpen) await connection.query("ROLLBACK");
+      throw error;
+    }
+  });
+  if (!completed) return errorResponse("This upload has already been completed or expired.", 409);
 
   return Response.json({
     id: body.id,

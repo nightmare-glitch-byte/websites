@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { getDatabase } from "@/lib/database";
+import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getObjectStorage } from "@/lib/object-storage";
 
@@ -40,20 +40,23 @@ export async function POST(request: Request) {
   }
   if (size < 1 || size > MAX_IMAGE_SIZE) return errorResponse("Choose an image no larger than 10 MB.", 413);
 
-  const database = await getDatabase();
   const { client, bucket } = getObjectStorage();
   const now = Date.now();
-  const expired = await database.query<{ id: string; filename: string }>(
-    "SELECT id, filename FROM pending_media_uploads WHERE expires_at <= $1 ORDER BY expires_at LIMIT 100",
-    [now],
+  const expired = await withDatabase((database) =>
+    database.query<{ id: string; filename: string }>(
+      "SELECT id, filename FROM pending_media_uploads WHERE expires_at <= $1 ORDER BY expires_at LIMIT 100",
+      [now],
+    ),
   );
   for (const pending of expired.rows) {
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `uploads/${pending.filename}` }));
   }
   if (expired.rowCount) {
-    await database.query(
-      "DELETE FROM pending_media_uploads WHERE id = ANY($1::text[])",
-      [expired.rows.map((pending) => pending.id)],
+    await withDatabase((database) =>
+      database.query(
+        "DELETE FROM pending_media_uploads WHERE id = ANY($1::text[])",
+        [expired.rows.map((pending) => pending.id)],
+      ),
     );
   }
 
@@ -69,11 +72,13 @@ export async function POST(request: Request) {
     { expiresIn: UPLOAD_URL_LIFETIME_SECONDS },
   );
 
-  await database.query(
-    `INSERT INTO pending_media_uploads
-       (id, user_id, filename, mime_type, size_bytes, created_at, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, user.id, filename, mimeType, size, now, now + UPLOAD_URL_LIFETIME_SECONDS * 1000],
+  await withDatabase((database) =>
+    database.query(
+      `INSERT INTO pending_media_uploads
+         (id, user_id, filename, mime_type, size_bytes, created_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, user.id, filename, mimeType, size, now, now + UPLOAD_URL_LIFETIME_SECONDS * 1000],
+    ),
   );
 
   return Response.json({

@@ -1,4 +1,4 @@
-import { getDatabase, readCmsContent, writeCmsContent } from "@/lib/database";
+import { readCmsContent, withDatabase, writeCmsContent } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser, validateCmsPayload } from "@/lib/http";
 import { isCmsContent } from "@/lib/cms-content";
 
@@ -46,10 +46,11 @@ export async function PUT(request: Request) {
   ].map((item) => item.image).filter(Boolean);
   const mediaIds = referencedMedia.map((image) => image.slice("/api/media/".length));
   if (mediaIds.length) {
-    const database = await getDatabase();
-    const existingMedia = await database.query<{ count: string }>(
-      "SELECT COUNT(*) AS count FROM media WHERE id = ANY($1::text[])",
-      [mediaIds],
+    const existingMedia = await withDatabase((database) =>
+      database.query<{ count: string }>(
+        "SELECT COUNT(*) AS count FROM media WHERE id = ANY($1::text[])",
+        [mediaIds],
+      ),
     );
     if (Number(existingMedia.rows[0]?.count) !== new Set(mediaIds).size) {
       return errorResponse("One or more selected images are not present in local media storage.", 400);

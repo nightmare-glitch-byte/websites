@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getDatabase } from "@/lib/database";
+import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin } from "@/lib/http";
 import { hashPassword } from "@/lib/passwords.mjs";
 import { consumeRateLimit, getClientAddress, rateLimitResponse } from "@/lib/auth-rate-limit";
@@ -51,10 +51,9 @@ export async function POST(request: Request) {
     return errorResponse("Password must be between 12 and 128 characters.", 400);
   }
 
-  const database = await getDatabase();
   const passwordHash = await hashPassword(password);
   try {
-    await database.query(`
+    await withDatabase((database) => database.query(`
         INSERT INTO users (id, full_name, username, username_normalized, email, password_hash, role, status, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, 'member', 'pending', $7)
       `, [
@@ -65,7 +64,7 @@ export async function POST(request: Request) {
         normalizedEmail,
         passwordHash,
         Date.now(),
-      ]);
+      ]));
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "23505") {
       return errorResponse("That username or email is already registered.", 409);

@@ -15,9 +15,13 @@ const serverSnapshot: CmsSnapshot = {
   storageError: "",
 };
 
+const CONTENT_RETRY_BASE_MS = 15_000;
+const CONTENT_RETRY_MAX_MS = 5 * 60_000;
+
 let browserSnapshot: CmsSnapshot | null = null;
-let refreshTimer: ReturnType<typeof setInterval> | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshInProgress = false;
+let consecutiveRefreshFailures = 0;
 let lastContentJson = "";
 const subscribers = new Set<() => void>();
 
@@ -43,6 +47,21 @@ function setContentSnapshot(content: CmsContent) {
   notifySubscribers();
 }
 
+function scheduleRefresh(delay: number) {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  if (subscribers.size === 0) return;
+  refreshTimer = setTimeout(() => { void refreshContent(); }, delay);
+}
+
+function refreshWhenVisible() {
+  if (document.visibilityState !== "visible") return;
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  void refreshContent();
+}
+
 async function refreshContent() {
   if (refreshInProgress) return;
   refreshInProgress = true;
@@ -54,8 +73,10 @@ async function refreshContent() {
       throw new Error("The local content database returned invalid content.");
     }
     setContentSnapshot((body as { content: CmsContent }).content);
+    consecutiveRefreshFailures = 0;
   } catch (error) {
     console.error("Unable to refresh AURA content from the local database.", error);
+    consecutiveRefreshFailures += 1;
     browserSnapshot = {
       ...(browserSnapshot ?? serverSnapshot),
       loaded: true,
@@ -64,6 +85,11 @@ async function refreshContent() {
     notifySubscribers();
   } finally {
     refreshInProgress = false;
+    const retryDelay = Math.min(
+      CONTENT_RETRY_BASE_MS * 2 ** Math.min(consecutiveRefreshFailures - 1, 5),
+      CONTENT_RETRY_MAX_MS,
+    );
+    if (consecutiveRefreshFailures) scheduleRefresh(retryDelay);
   }
 }
 
@@ -71,13 +97,18 @@ function subscribe(subscriber: () => void) {
   subscribers.add(subscriber);
   if (subscribers.size === 1) {
     void refreshContent();
-    refreshTimer = setInterval(() => { void refreshContent(); }, 5000);
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
   }
   return () => {
     subscribers.delete(subscriber);
-    if (subscribers.size === 0 && refreshTimer) {
-      clearInterval(refreshTimer);
-      refreshTimer = null;
+    if (subscribers.size === 0) {
+      if (refreshTimer) {
+        clearTimeout(refreshTimer);
+        refreshTimer = null;
+      }
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     }
   };
 }
@@ -98,6 +129,7 @@ async function saveCmsContent(content: CmsContent) {
   if (!body || typeof body !== "object" || !isCmsContent((body as Record<string, unknown>).content)) {
     throw new Error("The local database returned an invalid content update.");
   }
+  consecutiveRefreshFailures = 0;
   setContentSnapshot((body as { content: CmsContent }).content);
 }
 

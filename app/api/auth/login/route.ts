@@ -1,5 +1,5 @@
 import { createSession, setSessionCookie } from "@/lib/auth";
-import { getDatabase } from "@/lib/database";
+import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin } from "@/lib/http";
 import { verifyPassword } from "@/lib/passwords.mjs";
 import { consumeRateLimit, getClientAddress, rateLimitResponse } from "@/lib/auth-rate-limit";
@@ -38,20 +38,19 @@ export async function POST(request: Request) {
   }
 
   const normalizedIdentity = identity.trim().toLowerCase();
-  const database = await getDatabase();
-  const result = await database.query<{
-    id: string;
-    password_hash: string;
-    role: "admin" | "member";
-    status: "approved" | "pending" | "rejected";
-    username: string;
-    full_name: string;
-  }>(`
+  const result = await withDatabase((database) => database.query<{
+      id: string;
+      password_hash: string;
+      role: "admin" | "member";
+      status: "approved" | "pending" | "rejected";
+      username: string;
+      full_name: string;
+    }>(`
       SELECT id, password_hash, role, status, username, full_name
       FROM users
       WHERE username_normalized = $1 OR email = $2
       LIMIT 1
-    `, [normalizedIdentity, normalizedIdentity]);
+    `, [normalizedIdentity, normalizedIdentity]));
   const row = result.rows[0];
 
   if (!row || !(await verifyPassword(password, row.password_hash))) {

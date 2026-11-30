@@ -1,17 +1,16 @@
-import { getDatabase } from "@/lib/database";
+import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 
 export async function GET() {
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required.", 401);
 
-  const database = await getDatabase();
-  const result = await database.query(`
+  const result = await withDatabase((database) => database.query(`
       SELECT id, full_name AS fullName, username, email, created_at AS createdAt, status
       FROM users
       WHERE role = 'member'
       ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC
-    `);
+    `));
   return Response.json({ members: result.rows }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -33,28 +32,28 @@ export async function PATCH(request: Request) {
     return errorResponse("Choose a member and a valid approval decision.", 400);
   }
 
-  const database = await getDatabase();
-  const connection = await database.connect();
-  try {
+  const updated = await withDatabase(async (connection) => {
     await connection.query("BEGIN");
-    const result = await connection.query(
-      "UPDATE users SET status = $1 WHERE id = $2 AND role = 'member' AND status = 'pending' RETURNING id",
-      [status, id],
-    );
-    if (!result.rowCount) {
+    try {
+      const result = await connection.query(
+        "UPDATE users SET status = $1 WHERE id = $2 AND role = 'member' AND status = 'pending' RETURNING id",
+        [status, id],
+      );
+      if (!result.rowCount) {
+        await connection.query("ROLLBACK");
+        return false;
+      }
+      if (status === "rejected") {
+        await connection.query("DELETE FROM sessions WHERE user_id = $1", [id]);
+      }
+      await connection.query("COMMIT");
+      return true;
+    } catch (error) {
       await connection.query("ROLLBACK");
-      return errorResponse("This member is no longer awaiting approval.", 409);
+      throw error;
     }
-    if (status === "rejected") {
-      await connection.query("DELETE FROM sessions WHERE user_id = $1", [id]);
-    }
-    await connection.query("COMMIT");
-  } catch (error) {
-    await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
+  });
+  if (!updated) return errorResponse("This member is no longer awaiting approval.", 409);
 
   return Response.json({ ok: true });
 }
