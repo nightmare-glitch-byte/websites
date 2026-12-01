@@ -1,7 +1,11 @@
 import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
+import { requireCloudflareAccess } from "@/lib/cloudflare-access";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const accessError = await requireCloudflareAccess(request.headers, "admin");
+  if (accessError) return accessError;
+
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required.", 401);
 
@@ -15,6 +19,8 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
+  const accessError = await requireCloudflareAccess(request.headers, "admin");
+  if (accessError) return accessError;
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required.", 401);

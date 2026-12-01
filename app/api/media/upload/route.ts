@@ -4,6 +4,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getObjectStorage } from "@/lib/object-storage";
+import { requireCloudflareAccess } from "@/lib/cloudflare-access";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const UPLOAD_URL_LIFETIME_SECONDS = 300;
@@ -19,6 +20,8 @@ function isImageMimeType(value: unknown): value is keyof typeof IMAGE_FORMATS {
 }
 
 export async function POST(request: Request) {
+  const accessError = await requireCloudflareAccess(request.headers, "admin");
+  if (accessError) return accessError;
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required to upload images.", 401);

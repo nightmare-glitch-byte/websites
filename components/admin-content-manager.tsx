@@ -462,7 +462,7 @@ function CollectionEditor({
                       if (!mediaId || !window.confirm("Permanently delete this unused image from storage?")) return;
                       setBusy(true);
                       try {
-                        const response = await fetch(`/api/media/${mediaId}`, { method: "DELETE" });
+                        const response = await fetch(`/api/admin/media/${mediaId}`, { method: "DELETE" });
                         const responseText = await response.text();
                         let body: unknown;
                         try {
@@ -842,7 +842,7 @@ export function AdminContentManager() {
         } catch (saveError) {
           let cleanupResponse: Response;
           try {
-            cleanupResponse = await fetch(`/api/media/${uploaded.id}`, { method: "DELETE" });
+            cleanupResponse = await fetch(`/api/admin/media/${uploaded.id}`, { method: "DELETE" });
           } catch (cleanupError) {
             const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : "The cleanup request failed.";
             throw new Error(`Could not publish ${file.name}; the uploaded image may need cleanup: ${cleanupMessage}`);

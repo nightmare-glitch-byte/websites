@@ -6,6 +6,7 @@ import {
 import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getObjectStorage } from "@/lib/object-storage";
+import { requireCloudflareAccess } from "@/lib/cloudflare-access";
 
 const MAX_COMPLETION_REQUEST_BYTES = 1024;
 
@@ -43,6 +44,8 @@ function isMissingObject(error: unknown) {
 }
 
 export async function POST(request: Request) {
+  const accessError = await requireCloudflareAccess(request.headers, "admin");
+  if (accessError) return accessError;
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required to complete image uploads.", 401);

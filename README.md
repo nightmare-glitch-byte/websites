@@ -17,6 +17,8 @@ In the admin dashboard, follow **1. Add event** and **2. Add photos**. Each even
 
 The production site is hosted at https://aura.devstackhq.workers.dev using Cloudflare Workers, Hyperdrive, and R2. `wrangler.jsonc` contains the Worker, Hyperdrive and cache-bucket bindings, and non-secret media settings. Keep R2 access keys and `AUTH_RATE_LIMIT_SECRET` in Worker secrets, never in source control. The `aura-media` bucket is separate from the `aura-next-cache` bucket.
 
+Production Access configuration is required for admin/member routes and protected writes. Set `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_ADMIN_AUD`, and `CLOUDFLARE_ACCESS_MEMBER_AUD` in each Worker environment, and configure Access policies for every production and preview hostname. See the Cloudflare Access and WAF setup in [LOCAL-SETUP.md](./LOCAL-SETUP.md).
+
 Production member registration is disabled by default in the current source. The local production checks confirmed the closed-registration pages and an HTTP 403 from the registration API. This registration-gate change has not been deployed. To intentionally reopen registration after deployment, set the Worker variable `PUBLIC_REGISTRATION_ENABLED=true`.
 
 The latest gallery and team-management updates described below are also in the current source only. Deploy them before expecting the hosted site to show these changes.

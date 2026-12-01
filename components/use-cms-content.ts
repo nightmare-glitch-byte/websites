@@ -114,7 +114,7 @@ function subscribe(subscriber: () => void) {
 }
 
 async function saveCmsContent(content: CmsContent) {
-  const response = await fetch("/api/content", {
+  const response = await fetch("/api/admin/content", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
