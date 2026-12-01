@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, CalendarDays, CheckCircle2, Trophy, Users } from "lucide-react";
-import { useCmsContent } from "@/components/use-cms-content";
+import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
 
 function lines(value: string) {
   return value.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -17,9 +17,17 @@ function pair(value: string) {
 }
 
 export default function AurathonPage() {
-  const { content } = useCmsContent();
+  const { content, loaded, storageError } = useCmsContent();
   const editions = [...content.aurathonEditions].sort((left, right) => Number(right.year) - Number(left.year));
   const currentEdition = editions[0];
+
+  if (!loaded) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+        <CmsContentMessage loading={!storageError} />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">

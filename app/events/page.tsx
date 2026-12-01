@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { useCmsContent } from "@/components/use-cms-content";
+import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
 import { getEventGalleryItems } from "@/lib/cms-content";
 
 export default function EventsPage() {
-  const { content } = useCmsContent();
+  const { content, loaded, storageError } = useCmsContent();
+
+  if (!loaded) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+        <CmsContentMessage loading={!storageError} />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">

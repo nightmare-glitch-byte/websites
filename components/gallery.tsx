@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, ChevronLeft, ChevronRight, Images, X } from "lucide-react";
 import Image from "next/image";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { useCmsContent } from "@/components/use-cms-content";
+import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
 import { getEventGalleryItems } from "@/lib/cms-content";
 
 function subscribeToLocation(callback: () => void) {
@@ -21,7 +21,7 @@ function getServerRequestedEventId() {
 }
 
 export function GalleryGrid() {
-  const { content } = useCmsContent();
+  const { content, loaded, storageError } = useCmsContent();
   const [expandedAlbumId, setExpandedAlbumId] = useState("");
   const [manualAlbumSelection, setManualAlbumSelection] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<{ albumId: string; index: number } | null>(null);
@@ -44,6 +44,8 @@ export function GalleryGrid() {
     ? albums.find((album) => album.event.id === selectedPhoto.albumId)
     : undefined;
   const currentItem = activeAlbum?.photos[selectedPhoto?.index ?? -1] ?? null;
+
+  if (!loaded) return <CmsContentMessage loading={!storageError} />;
 
   const move = (direction: 1 | -1) => {
     if (!selectedPhoto || !activeAlbum?.photos.length) return;

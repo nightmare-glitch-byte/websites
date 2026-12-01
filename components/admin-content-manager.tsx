@@ -879,6 +879,9 @@ export function AdminContentManager() {
   const activeCollection = collectionsByPanel[panel];
 
   if (!loaded) {
+    if (storageError) {
+      return <section role="alert" className="mt-10 rounded-[30px] border border-red-300/20 bg-red-300/10 p-7 text-red-200">{storageError}</section>;
+    }
     return <section className="mt-10 rounded-[30px] border border-white/10 bg-[#091b2a] p-7 text-slate-300">Loading website content…</section>;
   }
 

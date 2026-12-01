@@ -12,6 +12,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const { id } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return errorResponse("The image identifier is invalid.", 400);
 
+  const { client, bucket } = getObjectStorage();
   const outcome = await withDatabase(async (database) => {
     await database.query("BEGIN");
     try {
@@ -43,11 +44,9 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         return "referenced";
       }
 
-      const { client, bucket } = getObjectStorage();
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `uploads/${media.filename}` }));
       await database.query("DELETE FROM media WHERE id = $1", [id]);
       await database.query("COMMIT");
-      return "deleted";
+      return { status: "deleted" as const, filename: media.filename };
     } catch (error) {
       await database.query("ROLLBACK");
       throw error;
@@ -58,5 +57,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   if (outcome === "referenced") {
     return errorResponse("Remove this image from saved website content before deleting it.", 409);
   }
+
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `uploads/${outcome.filename}` }));
   return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }

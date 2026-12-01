@@ -3,12 +3,20 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { useCmsContent } from "@/components/use-cms-content";
+import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
 
 export default function HomePage() {
-  const { content } = useCmsContent();
+  const { content, loaded, storageError } = useCmsContent();
   const aurathonEdition = [...content.aurathonEditions].sort((left, right) => Number(right.year) - Number(left.year))[0];
   const aurathonStats = aurathonEdition?.stats.split("\n").map((line) => line.trim()).filter(Boolean) ?? [];
+
+  if (!loaded) {
+    return (
+      <main className="mx-auto max-w-7xl px-6 py-28">
+        <CmsContentMessage loading={!storageError} />
+      </main>
+    );
+  }
 
   return (
     <>

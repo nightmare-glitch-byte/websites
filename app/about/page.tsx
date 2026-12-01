@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, BookOpen, Lightbulb, Rocket, Users, Workflow } from "lucide-react";
-import { useCmsContent } from "@/components/use-cms-content";
+import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
 
 const pillars = [
   { title: "Research and curiosity", description: "We help students question assumptions, investigate ideas, and explore emerging technologies with depth.", icon: Lightbulb },
@@ -12,7 +12,15 @@ const pillars = [
 ];
 
 export default function AboutPage() {
-  const { content } = useCmsContent();
+  const { content, loaded, storageError } = useCmsContent();
+
+  if (!loaded) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+        <CmsContentMessage loading={!storageError} />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">

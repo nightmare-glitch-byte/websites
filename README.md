@@ -31,6 +31,14 @@ Authentication endpoints use PostgreSQL-backed rate limits. For any deployment b
 
 ## Project progress
 
+### Phase 1: CMS and media reliability (1 December 2026)
+
+The current local source server-loads saved CMS content for public pages and site metadata. When the CMS cannot be read, the site displays an explicit unavailable state instead of presenting seed content as if it were current. Admin content loading also reports failures. Media deletion now commits the database metadata removal before deleting the corresponding object, avoiding loss of the object when the database operation fails.
+
+Local validation passed: `npm run lint`, `npx tsc --noEmit`, and `npm run build`. An isolated local check with an unreachable database returned HTTP 200 with the CMS-unavailable message and no seed content. The standard build renders saved CMS content and CMS-derived metadata.
+
+**Production verification is still incomplete.** Hosted read-only checks and CMS reads were successful, but an approved test administrator is unavailable and Cloudflare API access and local R2 credentials are not available for the remaining checks. Authentication flows, CMS writes and persistence, R2 upload/retrieval/deletion, and backup restoration have not been verified end to end. No production writes, migrations, or deployments were performed. `npm run build:worker` still fails during OpenNext packaging on Windows with a symlink `EPERM`; the Next.js build itself passes.
+
 The current source includes:
 
 - Admin-managed event albums with automatic event folders, multiple-photo uploads, selectable album covers, and direct navigation from event listings.
@@ -39,12 +47,12 @@ The current source includes:
 - Year-based team handovers: the current team starts as **AURA Team 2025-26**; creating a new team archives the roster and its photos before opening an empty roster. The public Team page defaults to the current roster and provides tabs for archived teams.
 - Backward-compatible handling of existing team entries. Their former `name` values continue to display as positions until an administrator enters the members' names.
 
-The latest changes passed `npm run lint`, `npm run build` (including TypeScript checks), and `git diff --check`. They are **not deployed**. The production Worker remains on its previously deployed version until the local changes are reviewed and published. Authenticated production writes, R2 upload/read/delete, team handovers on production, and backup restoration still need end-to-end verification.
+These changes, including the Phase 1 reliability updates above, are **not deployed**. The production Worker remains on its previously deployed version until the local changes are reviewed and published. Authenticated production writes, R2 upload/read/delete, team handovers on production, and backup restoration still need end-to-end verification.
 
 ## Future scope
 
-1. Review and deploy the local changes, then verify admin sign-in, CMS updates, album creation and cover selection, image compression/upload, and team archiving with an owner-controlled production test account.
-2. Establish and test PostgreSQL and R2 backup/restore procedures; add monitoring and a deployment rollback checklist.
+1. Provide Cloudflare API access through the local secure environment, an owner-controlled test identity, and confirmed backup/rollback readiness. Then review and deploy an approved change set and verify admin sign-in, CMS writes and persistence, album creation, signed R2 upload/retrieval/deletion, image compression, and team archiving.
+2. Establish and test PostgreSQL and R2 backup/restore procedures; verify the production bindings, secret names, bucket privacy, and CORS; add monitoring and a deployment rollback checklist.
 3. Add focused automated tests for CMS validation, team archive transitions, media-reference protection, and authenticated admin workflows; continue accessibility and responsive-layout checks.
 4. Consider future publishing drafts/scheduling, richer image derivatives and orphan cleanup, and expanded member or department dashboards after the core hosted workflows are verified.
 

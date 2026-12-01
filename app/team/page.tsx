@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Image from "next/image";
 import { Award, Users } from "lucide-react";
-import { useCmsContent } from "@/components/use-cms-content";
+import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
 import { getTeamMemberName, getTeamMemberPosition } from "@/lib/cms-content";
 
 export default function TeamPage() {
-  const { content } = useCmsContent();
+  const { content, loaded, storageError } = useCmsContent();
   const [selectedTeamId, setSelectedTeamId] = useState("current");
   const currentYear = content.teamYear || "2025-26";
   const archives = [...(content.teamArchives ?? [])].reverse();
@@ -18,6 +18,14 @@ export default function TeamPage() {
   const selectedLabel = selectedArchive
     ? `AURA Team ${selectedArchive.year}`
     : `Current · AURA Team ${currentYear}`;
+
+  if (!loaded) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+        <CmsContentMessage loading={!storageError} />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
