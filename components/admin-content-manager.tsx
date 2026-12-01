@@ -73,9 +73,9 @@ const panelNames = ["1. Add event", "2. Add photos", "Departments", "AURATHON ed
 type PanelName = (typeof panelNames)[number];
 
 const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
-const TARGET_COMPRESSED_SIZE_BYTES = 5 * 1024 * 1024;
+const TARGET_OPTIMIZED_SIZE_BYTES = 1536 * 1024;
 const MAX_SOURCE_IMAGE_SIZE_BYTES = 50 * 1024 * 1024;
-const MAX_COMPRESSED_IMAGE_DIMENSION = 4096;
+const MAX_OPTIMIZED_IMAGE_DIMENSION = 1920;
 
 function makeBlankRecord(fields: EditorField[]): CmsRecord {
   return Object.fromEntries([["id", ""], ...fields.map(({ key }) => [key, ""])]) as CmsRecord;
@@ -91,12 +91,14 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number) 
 }
 
 async function compressImageIfNeeded(file: File) {
-  if (file.size <= MAX_UPLOAD_SIZE_BYTES) return file;
   if (file.size > MAX_SOURCE_IMAGE_SIZE_BYTES) {
     throw new Error("Choose an image smaller than 50 MB before compression.");
   }
   if (file.type === "image/gif") {
-    throw new Error("Animated GIFs over 10 MB cannot be compressed without losing animation. Choose a smaller GIF.");
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      throw new Error("Animated GIFs over 10 MB cannot be compressed without losing animation. Choose a smaller GIF.");
+    }
+    return file;
   }
 
   let bitmap: ImageBitmap;
@@ -104,6 +106,14 @@ async function compressImageIfNeeded(file: File) {
     bitmap = await createImageBitmap(file);
   } catch {
     throw new Error("The selected image could not be decoded for compression.");
+  }
+
+  if (
+    file.size <= TARGET_OPTIMIZED_SIZE_BYTES &&
+    Math.max(bitmap.width, bitmap.height) <= MAX_OPTIMIZED_IMAGE_DIMENSION
+  ) {
+    bitmap.close();
+    return file;
   }
 
   const canvas = document.createElement("canvas");
@@ -114,9 +124,9 @@ async function compressImageIfNeeded(file: File) {
   }
 
   const maxDimension = Math.max(bitmap.width, bitmap.height);
-  let scale = Math.min(1, MAX_COMPRESSED_IMAGE_DIMENSION / maxDimension);
+  let scale = Math.min(1, MAX_OPTIMIZED_IMAGE_DIMENSION / maxDimension);
   const outputType = file.type === "image/png" ? "image/webp" : file.type;
-  const qualities = [0.9, 0.86, 0.82, 0.78];
+  const qualities = [0.88, 0.84, 0.8, 0.76];
 
   try {
     for (let resizeAttempt = 0; resizeAttempt < 9; resizeAttempt += 1) {
@@ -126,7 +136,7 @@ async function compressImageIfNeeded(file: File) {
 
       for (const quality of qualities) {
         const blob = await canvasToBlob(canvas, outputType, quality);
-        if (blob.size <= TARGET_COMPRESSED_SIZE_BYTES) {
+        if (blob.size <= TARGET_OPTIMIZED_SIZE_BYTES) {
           const extensionByType: Record<string, string> = {
             "image/jpeg": "jpg",
             "image/png": "png",
@@ -150,7 +160,17 @@ async function compressImageIfNeeded(file: File) {
     canvas.height = 0;
   }
 
-  throw new Error("This image could not be compressed to 5 MB. Try a smaller image.");
+  throw new Error("This image could not be optimized to 1.5 MB. Try a smaller image.");
+}
+
+async function readJsonResponse(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 async function uploadImage(file: File) {
@@ -160,11 +180,11 @@ async function uploadImage(file: File) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mimeType: uploadFile.type, size: uploadFile.size }),
   });
-  const prepareBody: unknown = await prepareResponse.json();
+  const prepareBody = await readJsonResponse(prepareResponse);
   if (!prepareResponse.ok) {
     const message = prepareBody && typeof prepareBody === "object" && "error" in prepareBody
       ? String(prepareBody.error)
-      : "Could not prepare this image upload.";
+      : `Could not prepare this image upload (HTTP ${prepareResponse.status}).`;
     throw new Error(message);
   }
   if (
@@ -189,7 +209,7 @@ async function uploadImage(file: File) {
     body: uploadFile,
   });
   if (!storageResponse.ok) {
-    throw new Error("The image could not be uploaded to storage. Check the bucket's allowed origins and try again.");
+    throw new Error(`The image could not be uploaded to storage (HTTP ${storageResponse.status}). Check the bucket's allowed origins and try again.`);
   }
 
   const completeResponse = await fetch("/api/media/complete", {
@@ -197,11 +217,11 @@ async function uploadImage(file: File) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: prepareBody.id }),
   });
-  const completeBody: unknown = await completeResponse.json();
+  const completeBody = await readJsonResponse(completeResponse);
   if (!completeResponse.ok) {
     const message = completeBody && typeof completeBody === "object" && "error" in completeBody
       ? String(completeBody.error)
-      : "Could not finish registering this image.";
+      : `Could not finish registering this image (HTTP ${completeResponse.status}).`;
     throw new Error(message);
   }
   if (
@@ -822,7 +842,7 @@ export function AdminContentManager() {
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
         setUploadProgress(
-          `${file.size > MAX_UPLOAD_SIZE_BYTES ? "Compressing and uploading" : "Uploading"} ${index + 1} of ${files.length}: ${file.name}`,
+          `${file.type === "image/gif" ? "Uploading" : "Preparing and uploading"} ${index + 1} of ${files.length}: ${file.name}`,
         );
         const uploaded = await uploadImage(file);
         const event = nextContent.events.find((item) => item.id === selectedEvent.id);

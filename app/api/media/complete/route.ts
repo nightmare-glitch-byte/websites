@@ -1,11 +1,6 @@
-import {
-  DeleteObjectCommand,
-  GetObjectCommand,
-  HeadObjectCommand,
-} from "@aws-sdk/client-s3";
 import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
-import { getObjectStorage } from "@/lib/object-storage";
+import { getMediaBucket } from "@/lib/media-bucket";
 
 const MAX_COMPLETION_REQUEST_BYTES = 1024;
 
@@ -27,19 +22,6 @@ function detectImage(buffer: Uint8Array) {
     return "image/gif";
   }
   return null;
-}
-
-function isMissingObject(error: unknown) {
-  return Boolean(
-    error &&
-      typeof error === "object" &&
-      (("name" in error && ["NotFound", "NoSuchKey"].includes(String(error.name))) ||
-        ("$metadata" in error &&
-          error.$metadata &&
-          typeof error.$metadata === "object" &&
-          "httpStatusCode" in error.$metadata &&
-          error.$metadata.httpStatusCode === 404)),
-  );
 }
 
 export async function POST(request: Request) {
@@ -77,40 +59,25 @@ export async function POST(request: Request) {
   const pending = pendingResult.rows[0];
   if (!pending) return errorResponse("This upload has expired or is no longer available. Choose the image again.", 410);
 
-  const { client, bucket } = getObjectStorage();
+  const bucket = await getMediaBucket();
   const key = `uploads/${pending.filename}`;
-  let object;
-  try {
-    object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-  } catch (error) {
-    if (isMissingObject(error)) return errorResponse("The image has not finished uploading.", 409);
-    throw error;
-  }
+  const object = await bucket.get(key, { range: { offset: 0, length: 12 } });
+  if (!object) return errorResponse("The image has not finished uploading.", 409);
 
   if (
-    object.ContentLength !== Number(pending.size_bytes) ||
-    object.ContentType !== pending.mime_type
+    object.size !== Number(pending.size_bytes) ||
+    object.httpMetadata?.contentType !== pending.mime_type
   ) {
-    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    await bucket.delete(key);
     await withDatabase((database) =>
       database.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]),
     );
     return errorResponse("The uploaded image size or type did not match the selected file.", 415);
   }
 
-  let signatureObject;
-  try {
-    signatureObject = await client.send(
-      new GetObjectCommand({ Bucket: bucket, Key: key, Range: "bytes=0-11" }),
-    );
-  } catch (error) {
-    if (isMissingObject(error)) return errorResponse("The uploaded image is no longer available.", 409);
-    throw error;
-  }
-  if (!signatureObject.Body) throw new Error("Object storage returned no image signature bytes.");
-  const actualMimeType = detectImage(await signatureObject.Body.transformToByteArray());
+  const actualMimeType = detectImage(new Uint8Array(await object.arrayBuffer()));
   if (actualMimeType !== pending.mime_type) {
-    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    await bucket.delete(key);
     await withDatabase((database) =>
       database.query("DELETE FROM pending_media_uploads WHERE id = $1", [body.id]),
     );

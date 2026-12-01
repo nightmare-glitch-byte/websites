@@ -1,8 +1,7 @@
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { withDatabase } from "@/lib/database";
 import { isCmsContent } from "@/lib/cms-content";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
-import { getObjectStorage } from "@/lib/object-storage";
+import { getMediaBucket } from "@/lib/media-bucket";
 
 export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
@@ -12,7 +11,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const { id } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return errorResponse("The image identifier is invalid.", 400);
 
-  const { client, bucket } = getObjectStorage();
+  const bucket = await getMediaBucket();
   const outcome = await withDatabase(async (database) => {
     await database.query("BEGIN");
     try {
@@ -58,6 +57,6 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     return errorResponse("Remove this image from saved website content before deleting it.", 409);
   }
 
-  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `uploads/${outcome.filename}` }));
+  await bucket.delete(`uploads/${outcome.filename}`);
   return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }

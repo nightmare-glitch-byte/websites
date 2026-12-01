@@ -1,6 +1,5 @@
-import { GetObjectCommand, NoSuchKey } from "@aws-sdk/client-s3";
 import { withDatabase } from "@/lib/database";
-import { getObjectStorage } from "@/lib/object-storage";
+import { getMediaBucket } from "@/lib/media-bucket";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -17,25 +16,14 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     return new Response("Not found", { status: 404 });
   }
 
-  const { client, bucket } = getObjectStorage();
-  let object;
-  try {
-    object = await client.send(new GetObjectCommand({
-      Bucket: bucket,
-      Key: `uploads/${media.filename}`,
-    }));
-  } catch (error) {
-    if (error instanceof NoSuchKey) return new Response("Not found", { status: 404 });
-    throw error;
-  }
-  if (!object.Body) return new Response("Not found", { status: 404 });
+  const bucket = await getMediaBucket();
+  const object = await bucket.get(`uploads/${media.filename}`);
+  if (!object) return new Response("Not found", { status: 404 });
 
-  const image = await object.Body.transformToByteArray();
-  const responseBody = new ArrayBuffer(image.byteLength);
-  new Uint8Array(responseBody).set(image);
-  return new Response(responseBody, {
+  return new Response(object.body, {
     headers: {
       "Content-Type": media.mime_type,
+      "Content-Length": String(object.size),
       "Cache-Control": "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
     },

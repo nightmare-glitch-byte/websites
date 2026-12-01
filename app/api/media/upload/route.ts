@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { withDatabase } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
+import { getMediaBucket } from "@/lib/media-bucket";
 import { getObjectStorage } from "@/lib/object-storage";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
   if (size < 1 || size > MAX_IMAGE_SIZE) return errorResponse("Choose an image no larger than 10 MB.", 413);
 
   const { client, bucket } = getObjectStorage();
+  const mediaBucket = await getMediaBucket();
   const now = Date.now();
   const expired = await withDatabase((database) =>
     database.query<{ id: string; filename: string }>(
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
     ),
   );
   for (const pending of expired.rows) {
-    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: `uploads/${pending.filename}` }));
+    await mediaBucket.delete(`uploads/${pending.filename}`);
   }
   if (expired.rowCount) {
     await withDatabase((database) =>
