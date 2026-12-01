@@ -270,7 +270,9 @@ function CollectionEditor({
   onSave,
   onDelete,
   hasAlbum,
+  onCreateAlbum,
   onDeleteAlbum,
+  onSelectItem,
 }: {
   collection: CollectionKey;
   items: CmsRecord[];
@@ -278,7 +280,9 @@ function CollectionEditor({
   onSave: (record: CmsRecord, options?: { createGalleryAlbum: boolean }) => Promise<boolean>;
   onDelete: (id: string) => Promise<void>;
   hasAlbum?: (record: CmsRecord) => boolean;
+  onCreateAlbum?: (id: string) => Promise<boolean>;
   onDeleteAlbum?: (id: string) => Promise<boolean>;
+  onSelectItem?: (id: string) => void;
 }) {
   const fields = collectionFields[collection];
   const [draft, setDraft] = useState(() => makeBlankRecord(fields));
@@ -288,8 +292,10 @@ function CollectionEditor({
   const [detachedImage, setDetachedImage] = useState("");
   const [detachedImageReady, setDetachedImageReady] = useState(false);
   const [createGalleryAlbum, setCreateGalleryAlbum] = useState(true);
-  const [albumDeleteBusy, setAlbumDeleteBusy] = useState(false);
+  const [albumActionBusy, setAlbumActionBusy] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const editingRecord = items.find((item) => item.id === editingId);
+  const editingRecordHasAlbum = Boolean(editingRecord && hasAlbum?.(editingRecord));
 
   const beginNew = () => {
     setDraft(makeBlankRecord(fields));
@@ -303,6 +309,7 @@ function CollectionEditor({
   const edit = (record: CmsRecord) => {
     setDraft(collection === "team" ? normalizeTeamMember(record) : { ...record });
     setEditingId(record.id);
+    onSelectItem?.(record.id);
     setMessage("");
     setDetachedImage("");
     setDetachedImageReady(false);
@@ -542,31 +549,42 @@ function CollectionEditor({
             </span>
           </label>
         ) : null}
-        {collection === "events" && editingId && hasAlbum?.(draft) ? (
+        {collection === "events" && editingId ? (
           <button
             type="button"
-            disabled={busy || albumDeleteBusy}
+            disabled={busy || albumActionBusy}
             onClick={async () => {
-              setAlbumDeleteBusy(true);
+              setAlbumActionBusy(true);
               try {
-                if (await onDeleteAlbum?.(editingId)) {
-                  const updatedDraft = { ...draft };
-                  delete updatedDraft.galleryFolder;
-                  delete updatedDraft.galleryCoverImage;
-                  setDraft(updatedDraft);
-                  setCreateGalleryAlbum(false);
-                  setMessage("Album deleted. The event remains.");
+                if (editingRecordHasAlbum) {
+                  if (await onDeleteAlbum?.(editingId)) {
+                    const updatedDraft = { ...draft };
+                    delete updatedDraft.galleryFolder;
+                    delete updatedDraft.galleryCoverImage;
+                    setDraft(updatedDraft);
+                    setCreateGalleryAlbum(false);
+                    setMessage("Album deleted. The event remains.");
+                  }
+                } else if (await onCreateAlbum?.(editingId)) {
+                  setMessage("Album added. You can upload its photos in Step 2.");
                 }
               } catch (error) {
-                console.error("Unable to delete event album.", error);
-                setMessage(error instanceof Error ? error.message : "Could not delete this event album.");
+                console.error("Unable to update event album.", error);
+                setMessage(error instanceof Error ? error.message : "Could not update this event album.");
               } finally {
-                setAlbumDeleteBusy(false);
+                setAlbumActionBusy(false);
               }
             }}
-            className="inline-flex items-center gap-2 rounded-full border border-red-300/20 px-4 py-2 text-sm font-semibold text-red-200 disabled:opacity-50"
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold disabled:opacity-50 ${
+              editingRecordHasAlbum
+                ? "border-red-300/20 text-red-200"
+                : "border-white/15 text-white"
+            }`}
           >
-            <Trash2 size={15} /> {albumDeleteBusy ? "Deleting album…" : "Delete this event’s album"}
+            {editingRecordHasAlbum ? <Trash2 size={15} /> : <Plus size={15} />}
+            {albumActionBusy
+              ? editingRecordHasAlbum ? "Deleting album…" : "Adding album…"
+              : editingRecordHasAlbum ? "Delete this event’s album" : "Add album to this event"}
           </button>
         ) : null}
         {message ? <p role="status" className="text-sm text-[#ffdca8]">{message}</p> : null}
@@ -856,15 +874,22 @@ export function AdminContentManager() {
     }
   };
 
-  const createEventAlbum = async () => {
-    if (!selectedEvent || selectedEventHasAlbum) return;
+  const createEventAlbum = async (eventId?: string) => {
+    const event = eventId
+      ? content.events.find((item) => item.id === eventId)
+      : selectedEvent;
+    if (!event) return false;
+    const albumItems = getEventGalleryItems(event, content.events, content.galleryItems);
+    if (event.galleryFolder?.trim() || albumItems.length) return false;
     setCoverSaving(true);
     setUploadError("");
     setUploadMessage("");
     try {
-      if (await updateRecords("events", selectedEvent, { createGalleryAlbum: true })) {
-        setUploadMessage(`Album created for “${selectedEvent.title}”. You can now add photos.`);
+      if (await updateRecords("events", event, { createGalleryAlbum: true })) {
+        setUploadMessage(`Album created for “${event.title}”. You can now add photos.`);
+        return true;
       }
+      return false;
     } finally {
       setCoverSaving(false);
     }
@@ -1137,8 +1162,8 @@ export function AdminContentManager() {
               <div className="mt-6 border-t border-white/10 pt-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h4 className="font-semibold text-white">Album cover</h4>
-                    <p className="mt-1 text-xs text-slate-400">Choose a photo already uploaded to this event. The first photo is used until you choose a cover.</p>
+                    <h4 className="font-semibold text-white">Album: {selectedEvent.galleryFolder?.trim() || selectedEvent.title}</h4>
+                    <p className="mt-1 text-xs text-slate-400">Linked to {selectedEvent.title}. Choose a photo already uploaded to this event; the first photo is used until you choose a cover.</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {selectedEvent.galleryCoverImage ? (
@@ -1329,7 +1354,9 @@ export function AdminContentManager() {
               event.galleryFolder?.trim() ||
               getEventGalleryItems(event, content.events, content.galleryItems).length,
             )}
+            onCreateAlbum={createEventAlbum}
             onDeleteAlbum={deleteEventAlbum}
+            onSelectItem={(id) => setSelectedEventId(id)}
           />
         </>
       ) : (
