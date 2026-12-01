@@ -45,15 +45,18 @@
 html {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 body {
   min-height: 100vh;
+  min-height: 100svh;
   background:
     radial-gradient(ellipse at 50% -30%, oklch(0.28 0.06 228 / 40%), transparent 55%),
     var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  overflow-x: clip;
 }
 
 * {
@@ -185,12 +188,6 @@ img {
     filter 300ms ease;
 }
 
-#main button:hover,
-#main a[class*="rounded-full"]:hover {
-  transform: translateY(-2px) scale(1.025);
-  filter: brightness(1.08);
-}
-
 #main h1,
 #main h2,
 #main h3,
@@ -203,15 +200,31 @@ main p {
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#main h1:hover,
-#main h2:hover,
-#main h3:hover,
-#main p:hover,
-main h1:hover,
-main h2:hover,
-main h3:hover,
-main p:hover {
-  transform: scale(1.012);
+@media (hover: hover) and (pointer: fine) {
+  #main button:hover,
+  #main a[class*="rounded-full"]:hover {
+    transform: translateY(-2px) scale(1.025);
+    filter: brightness(1.08);
+  }
+
+  #main h1:hover,
+  #main h2:hover,
+  #main h3:hover,
+  #main p:hover,
+  main h1:hover,
+  main h2:hover,
+  main h3:hover,
+  main p:hover {
+    transform: scale(1.012);
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  #main button:active,
+  #main a[class*="rounded-full"]:active {
+    transform: scale(0.98);
+    filter: brightness(1.08);
+  }
 }
 
 @utility text-aura {
@@ -309,5 +322,12 @@ main p:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .route-content h1,
+  main h1 {
+    font-size: clamp(2.25rem, 12vw, 3rem);
   }
 }

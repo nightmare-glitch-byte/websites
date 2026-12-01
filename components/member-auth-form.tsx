@@ -90,12 +90,12 @@ export function MemberAuthForm({ registrationEnabled, adminOnly = false }: Membe
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-20 sm:px-6 lg:px-8">
-      <div className="grid gap-8 rounded-[36px] border border-white/10 bg-[#091b2a] p-6 shadow-[0_30px_80px_rgba(7,16,24,0.5)] lg:grid-cols-[0.9fr_1.1fr] lg:p-8">
-        <div className="rounded-[28px] border border-white/10 bg-[linear-gradient(135deg,rgba(255,179,71,0.12),rgba(46,197,196,0.12),rgba(7,18,30,0.9))] p-6 sm:p-8">
+      <div className="grid min-w-0 gap-8 rounded-[36px] border border-white/10 bg-[#091b2a] p-6 shadow-[0_30px_80px_rgba(7,16,24,0.5)] lg:grid-cols-[0.9fr_1.1fr] lg:p-8">
+        <div className="min-w-0 rounded-[28px] border border-white/10 bg-[linear-gradient(135deg,rgba(255,179,71,0.12),rgba(46,197,196,0.12),rgba(7,18,30,0.9))] p-6 sm:p-8">
           <div className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
             <LockKeyhole size={26} />
           </div>
-          <h1 className="text-4xl font-black tracking-[-0.05em] text-white">
+          <h1 className="text-3xl font-black tracking-[-0.05em] text-white sm:text-4xl">
             {adminOnly ? "Administrator login" : mode === "login" ? "Members login" : "Join AURA"}
           </h1>
           <p className="mt-4 text-slate-200">
@@ -112,7 +112,7 @@ export function MemberAuthForm({ registrationEnabled, adminOnly = false }: Membe
           </div>
         </div>
 
-        <form onSubmit={submit} className="space-y-4 rounded-[28px] border border-white/10 bg-white/5 p-6 sm:p-8">
+        <form onSubmit={submit} className="min-w-0 space-y-4 rounded-[28px] border border-white/10 bg-white/5 p-6 sm:p-8">
           {mode === "register" ? (
             <>
               <label className="block text-sm font-medium text-slate-300">

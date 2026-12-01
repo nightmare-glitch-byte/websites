@@ -171,11 +171,11 @@ export function GalleryGrid() {
                 type="button"
                 aria-label="Close image"
                 onClick={() => setSelectedPhoto(null)}
-                className="absolute -top-12 right-0 rounded-full border border-white/20 bg-slate-950/70 p-2 text-white"
+                className="absolute -top-12 right-0 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-slate-950/70 text-white"
               >
                   <X size={16} />
               </button>
-              <div className="relative h-[72vh] max-h-[900px] overflow-hidden rounded-[28px] bg-slate-950">
+              <div className="relative h-[min(60dvh,900px)] max-h-[900px] overflow-hidden rounded-[28px] bg-slate-950 sm:h-[72vh]">
                 <Image
                   unoptimized
                   fill
@@ -190,14 +190,14 @@ export function GalleryGrid() {
                 <button
                   type="button"
                   onClick={() => move(-1)}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100"
                 >
                   <ChevronLeft size={16} /> Prev
                 </button>
                 <button
                   type="button"
                   onClick={() => move(1)}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100"
                 >
                   Next <ChevronRight size={16} />
                 </button>

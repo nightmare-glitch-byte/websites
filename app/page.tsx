@@ -140,12 +140,12 @@ export default function HomePage() {
       </section>
 
       <section className="px-6 py-24 sm:py-28">
-        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-3xl border border-border bg-surface p-7 sm:p-12 lg:p-14">
+        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-3xl border border-border bg-surface p-5 sm:p-12 lg:p-14">
           <div className="pointer-events-none absolute inset-0 bg-aura opacity-[0.08]" />
           <div className="relative grid gap-10 lg:grid-cols-2 lg:items-end">
             <div>
               <p className="eyebrow">Flagship · National-level ideathon</p>
-              <h2 className="mt-4 text-5xl font-medium sm:text-7xl">
+              <h2 className="mt-4 text-4xl font-medium sm:text-7xl">
                 AURA<span className="text-aura">THON</span>
               </h2>
               <p className="mt-6 max-w-xl leading-7 text-muted-foreground">
@@ -162,7 +162,7 @@ export default function HomePage() {
               {aurathonStats.slice(0, 4).map((stat) => {
                 const [value, label] = stat.split("|").map((part) => part.trim());
                 return (
-                <div key={`${value}-${label}`} className="bg-surface p-5 sm:p-6">
+                <div key={`${value}-${label}`} className="bg-surface p-3 sm:p-6">
                   <p className="font-display text-3xl font-medium sm:text-4xl">{value}</p>
                   <p className="mt-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">
                     {label} · {aurathonEdition?.year}

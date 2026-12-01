@@ -167,7 +167,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-              className="glass mx-auto mt-2 max-w-7xl rounded-2xl p-4 xl:hidden"
+              className="glass mx-auto mt-2 max-h-[calc(100dvh-6rem)] max-w-7xl overflow-y-auto overscroll-contain rounded-2xl p-4 xl:hidden"
             >
               <nav aria-label="Mobile">
                 <ul className="flex flex-col">

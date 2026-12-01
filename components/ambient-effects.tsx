@@ -20,6 +20,7 @@ export function AmbientEffects() {
     if (!canvas || !context) return;
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const coarsePointer = window.matchMedia("(pointer: coarse)");
     let width = 0;
     let height = 0;
     let pixelRatio = 1;
@@ -27,19 +28,21 @@ export function AmbientEffects() {
     let particles: Particle[] = [];
     let pointerX = -1000;
     let pointerY = -1000;
+    let activeTouchIdentifier: number | null = null;
     let pageVisible = document.visibilityState === "visible";
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+      pixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer.matches ? 1 : 1.5);
       canvas.width = Math.round(width * pixelRatio);
       canvas.height = Math.round(height * pixelRatio);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
 
-      const columns = Math.ceil(width / 72);
-      const rows = Math.ceil(height / 72);
+      const spacing = coarsePointer.matches ? 108 : 72;
+      const columns = Math.ceil(width / spacing);
+      const rows = Math.ceil(height / spacing);
       particles = Array.from({ length: columns * rows }, (_, index) => {
         const column = index % columns;
         const row = Math.floor(index / columns);
@@ -66,6 +69,38 @@ export function AmbientEffects() {
       pointerY = -1000;
     };
 
+    const updateTouch = (event: TouchEvent) => {
+      if (activeTouchIdentifier === null) {
+        const touch = event.changedTouches[0];
+        if (!touch) return;
+        activeTouchIdentifier = touch.identifier;
+      }
+
+      const touch = Array.from(event.touches).find(
+        (item) => item.identifier === activeTouchIdentifier,
+      );
+      if (!touch) return;
+      pointerX = touch.clientX;
+      pointerY = touch.clientY;
+      if (reducedMotion.matches) draw(0);
+    };
+
+    const releaseTouch = (event: TouchEvent) => {
+      if (
+        activeTouchIdentifier === null ||
+        !Array.from(event.changedTouches).some(
+          (touch) => touch.identifier === activeTouchIdentifier,
+        )
+      ) {
+        return;
+      }
+
+      activeTouchIdentifier = null;
+      pointerX = -1000;
+      pointerY = -1000;
+      if (reducedMotion.matches) draw(0);
+    };
+
     const draw = (time: number) => {
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       context.clearRect(0, 0, width, height);
@@ -79,8 +114,9 @@ export function AmbientEffects() {
         const push = influence * influence * 18;
         const targetX = distance > 0 ? (dx / distance) * push : 0;
         const targetY = distance > 0 ? (dy / distance) * push : 0;
-        particle.offsetX += (targetX - particle.offsetX) * 0.055;
-        particle.offsetY += (targetY - particle.offsetY) * 0.055;
+        const smoothing = reducedMotion.matches ? 1 : 0.055;
+        particle.offsetX += (targetX - particle.offsetX) * smoothing;
+        particle.offsetY += (targetY - particle.offsetY) * smoothing;
 
         const idle = reducedMotion.matches ? 0 : Math.sin(time * 0.00045 + particle.phase) * 0.65;
         const x = particle.x + particle.offsetX + idle;
@@ -117,25 +153,32 @@ export function AmbientEffects() {
         frame = window.requestAnimationFrame(draw);
       } else {
         window.cancelAnimationFrame(frame);
+        if (pageVisible) draw(0);
       }
     };
 
     resize();
     if (reducedMotion.matches || !pageVisible) draw(0);
 
-    if (!reducedMotion.matches) {
-      if (pageVisible) frame = window.requestAnimationFrame(draw);
-      window.addEventListener("resize", resize);
-      window.addEventListener("pointermove", movePointer, { passive: true });
-      window.addEventListener("pointerout", clearPointer);
-      document.addEventListener("visibilitychange", updateVisibility);
-    }
+    if (!reducedMotion.matches && pageVisible) frame = window.requestAnimationFrame(draw);
+    window.addEventListener("resize", resize);
+    window.addEventListener("pointermove", movePointer, { passive: true });
+    window.addEventListener("pointerout", clearPointer);
+    window.addEventListener("touchstart", updateTouch, { passive: true });
+    window.addEventListener("touchmove", updateTouch, { passive: true });
+    window.addEventListener("touchend", releaseTouch, { passive: true });
+    window.addEventListener("touchcancel", releaseTouch, { passive: true });
+    document.addEventListener("visibilitychange", updateVisibility);
 
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", movePointer);
       window.removeEventListener("pointerout", clearPointer);
+      window.removeEventListener("touchstart", updateTouch);
+      window.removeEventListener("touchmove", updateTouch);
+      window.removeEventListener("touchend", releaseTouch);
+      window.removeEventListener("touchcancel", releaseTouch);
       document.removeEventListener("visibilitychange", updateVisibility);
     };
   }, []);
