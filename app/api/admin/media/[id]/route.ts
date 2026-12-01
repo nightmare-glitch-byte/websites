@@ -3,11 +3,8 @@ import { withDatabase } from "@/lib/database";
 import { isCmsContent } from "@/lib/cms-content";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getObjectStorage } from "@/lib/object-storage";
-import { requireCloudflareAccess } from "@/lib/cloudflare-access";
 
 export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
-  const accessError = await requireCloudflareAccess(request.headers, "admin");
-  if (accessError) return accessError;
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required to delete images.", 401);

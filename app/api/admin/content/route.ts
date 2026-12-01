@@ -1,11 +1,8 @@
 import { writeCmsContent } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser, validateCmsPayload } from "@/lib/http";
 import { getEventGalleryItems, isCmsContent } from "@/lib/cms-content";
-import { requireCloudflareAccess } from "@/lib/cloudflare-access";
 
 export async function PUT(request: Request) {
-  const accessError = await requireCloudflareAccess(request.headers, "admin");
-  if (accessError) return accessError;
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
   const user = await requireUser("admin");
   if (!user) return errorResponse("Administrator login is required to update site content.", 401);
