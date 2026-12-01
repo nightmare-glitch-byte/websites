@@ -4,9 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { BriefcaseBusiness, Camera, Mail, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { AmbientEffects } from "@/components/ambient-effects";
+import { contactDetails } from "@/lib/contact-details";
 
 const navItems = [
   { href: "/", label: "Home" },
@@ -16,6 +17,7 @@ const navItems = [
   { href: "/aurathon", label: "AURATHON" },
   { href: "/gallery", label: "Gallery" },
   { href: "/team", label: "Team" },
+  { href: "/contact", label: "Contact" },
 ];
 
 export function SiteShell({ children }: { children: React.ReactNode }) {
@@ -220,7 +222,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 
       <footer className="relative mt-24 border-t border-border">
         <div className="absolute inset-x-0 top-0 h-px bg-aura opacity-60" />
-        <div className="mx-auto grid max-w-7xl gap-12 px-6 py-16 md:grid-cols-[1.4fr_1fr_1fr]">
+        <div className="mx-auto grid max-w-7xl gap-12 px-6 py-16 md:grid-cols-2 xl:grid-cols-[1.4fr_0.8fr_1fr_1fr]">
           <div className="space-y-4">
             <Link href="/" className="inline-flex items-center gap-3">
               <Image src="/aura-logo.png" alt="" width={44} height={44} className="h-11 w-11 object-contain" />
@@ -271,6 +273,40 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                 </Link>
               </li>
               <li className="pt-2 text-muted-foreground">GTBIT, Rajouri Garden, New Delhi</li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="eyebrow mb-4">Contact us</p>
+            <ul className="space-y-3 text-sm">
+              <li>
+                <a
+                  href={contactDetails.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <BriefcaseBusiness size={16} /> LinkedIn
+                </a>
+              </li>
+              <li>
+                <a
+                  href={contactDetails.instagram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Camera size={16} /> Instagram
+                </a>
+              </li>
+              <li>
+                <a
+                  href={`mailto:${contactDetails.email}`}
+                  className="inline-flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Mail size={16} /> {contactDetails.email}
+                </a>
+              </li>
             </ul>
           </div>
         </div>
