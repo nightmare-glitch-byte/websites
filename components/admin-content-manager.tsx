@@ -269,12 +269,16 @@ function CollectionEditor({
   categories,
   onSave,
   onDelete,
+  hasAlbum,
+  onDeleteAlbum,
 }: {
   collection: CollectionKey;
   items: CmsRecord[];
   categories: string[];
   onSave: (record: CmsRecord, options?: { createGalleryAlbum: boolean }) => Promise<boolean>;
   onDelete: (id: string) => Promise<void>;
+  hasAlbum?: (record: CmsRecord) => boolean;
+  onDeleteAlbum?: (id: string) => Promise<boolean>;
 }) {
   const fields = collectionFields[collection];
   const [draft, setDraft] = useState(() => makeBlankRecord(fields));
@@ -284,6 +288,7 @@ function CollectionEditor({
   const [detachedImage, setDetachedImage] = useState("");
   const [detachedImageReady, setDetachedImageReady] = useState(false);
   const [createGalleryAlbum, setCreateGalleryAlbum] = useState(true);
+  const [albumDeleteBusy, setAlbumDeleteBusy] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
   const beginNew = () => {
@@ -323,7 +328,7 @@ function CollectionEditor({
     try {
       if (!await onSave(
         { ...draft, id: editingId || newId() },
-        collection === "events" ? { createGalleryAlbum } : undefined,
+        collection === "events" && !editingId ? { createGalleryAlbum } : undefined,
       )) {
         setMessage("Unable to save. See the error above and try again.");
         return;
@@ -536,6 +541,33 @@ function CollectionEditor({
               <span className="mt-1 block text-xs text-slate-400">You can also create the album later from Step 2.</span>
             </span>
           </label>
+        ) : null}
+        {collection === "events" && editingId && hasAlbum?.(draft) ? (
+          <button
+            type="button"
+            disabled={busy || albumDeleteBusy}
+            onClick={async () => {
+              setAlbumDeleteBusy(true);
+              try {
+                if (await onDeleteAlbum?.(editingId)) {
+                  const updatedDraft = { ...draft };
+                  delete updatedDraft.galleryFolder;
+                  delete updatedDraft.galleryCoverImage;
+                  setDraft(updatedDraft);
+                  setCreateGalleryAlbum(false);
+                  setMessage("Album deleted. The event remains.");
+                }
+              } catch (error) {
+                console.error("Unable to delete event album.", error);
+                setMessage(error instanceof Error ? error.message : "Could not delete this event album.");
+              } finally {
+                setAlbumDeleteBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-full border border-red-300/20 px-4 py-2 text-sm font-semibold text-red-200 disabled:opacity-50"
+          >
+            <Trash2 size={15} /> {albumDeleteBusy ? "Deleting album…" : "Delete this event’s album"}
+          </button>
         ) : null}
         {message ? <p role="status" className="text-sm text-[#ffdca8]">{message}</p> : null}
         <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">
@@ -838,19 +870,24 @@ export function AdminContentManager() {
     }
   };
 
-  const deleteEventAlbum = async () => {
-    if (!selectedEvent || !selectedEventHasAlbum) return;
-    const photoCount = selectedEventPhotos.length;
+  const deleteEventAlbum = async (eventId?: string) => {
+    const event = eventId
+      ? content.events.find((item) => item.id === eventId)
+      : selectedEvent;
+    if (!event) return false;
+    const albumItems = getEventGalleryItems(event, content.events, content.galleryItems);
+    if (!event.galleryFolder?.trim() && albumItems.length === 0) return false;
+    const photoCount = albumItems.filter((item) => Boolean(item.image)).length;
     const photoLabel = photoCount === 1 ? "1 image" : `${photoCount} images`;
     if (!window.confirm(
-      `Delete the album for “${selectedEvent.title}” and remove its ${photoLabel} from storage? The event will remain.`,
-    )) return;
+      `Delete the album for “${event.title}” and remove its ${photoLabel} from storage? The event will remain.`,
+    )) return false;
 
     setAlbumDeleting(true);
     setUploadError("");
     setUploadMessage("");
     try {
-      const response = await fetch(`/api/admin/events/${encodeURIComponent(selectedEvent.id)}/album`, {
+      const response = await fetch(`/api/admin/events/${encodeURIComponent(event.id)}/album`, {
         method: "DELETE",
       });
       const body: unknown = await response.json();
@@ -863,12 +900,19 @@ export function AdminContentManager() {
       if (!await refreshContent()) {
         throw new Error("The album was deleted, but the latest content could not be refreshed. Reload the page.");
       }
-      setUploadMessage(`Album deleted for “${selectedEvent.title}”. The event remains.`);
+      setUploadMessage(`Album deleted for “${event.title}”. The event remains.`);
+      return true;
+    } finally {
+      setAlbumDeleting(false);
+    }
+  };
+
+  const deleteSelectedEventAlbum = async () => {
+    try {
+      await deleteEventAlbum(selectedEvent?.id);
     } catch (error) {
       console.error("Unable to delete event album.", error);
       setUploadError(error instanceof Error ? error.message : "Could not delete this event album.");
-    } finally {
-      setAlbumDeleting(false);
     }
   };
 
@@ -1110,7 +1154,7 @@ export function AdminContentManager() {
                     <button
                       type="button"
                       disabled={coverSaving || uploadBusy || albumDeleting}
-                      onClick={() => void deleteEventAlbum()}
+                      onClick={() => void deleteSelectedEventAlbum()}
                       className="inline-flex items-center gap-2 rounded-full border border-red-300/20 px-3 py-2 text-xs font-semibold text-red-200 disabled:opacity-50"
                     >
                       <Trash2 size={14} /> {albumDeleting ? "Deleting…" : "Delete album"}
@@ -1281,6 +1325,11 @@ export function AdminContentManager() {
             categories={content.galleryCategories}
             onSave={(record) => updateRecords(activeCollection, record)}
             onDelete={(id) => removeRecord(activeCollection, id)}
+            hasAlbum={(event) => Boolean(
+              event.galleryFolder?.trim() ||
+              getEventGalleryItems(event, content.events, content.galleryItems).length,
+            )}
+            onDeleteAlbum={deleteEventAlbum}
           />
         </>
       ) : (
