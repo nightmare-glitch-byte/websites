@@ -62,6 +62,7 @@ export async function writeCmsContent(content: CmsContent): Promise<boolean> {
         ...content.aurathonEditions,
         ...content.team,
         ...(content.teamArchiveMembers ?? []),
+        ...(content.founder ? [content.founder] : []),
       ]
         .map((item) => item.image)
         .filter((image) => image.startsWith("/api/media/"))

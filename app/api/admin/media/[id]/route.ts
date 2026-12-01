@@ -36,6 +36,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         ...content.aurathonEditions,
         ...content.team,
         ...(content.teamArchiveMembers ?? []),
+        ...(content.founder ? [content.founder] : []),
       ]
         .some((item) => item.image === imagePath);
       if (isReferenced) {

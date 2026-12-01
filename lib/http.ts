@@ -61,7 +61,8 @@ export function validateCmsPayload(value: unknown) {
     (content.teamYear !== undefined &&
       (typeof content.teamYear !== "string" || content.teamYear.length > 50)) ||
     (content.teamArchives !== undefined && !isValidRecordArray(content.teamArchives)) ||
-    (content.teamArchiveMembers !== undefined && !isValidRecordArray(content.teamArchiveMembers))
+    (content.teamArchiveMembers !== undefined && !isValidRecordArray(content.teamArchiveMembers)) ||
+    (content.founder !== undefined && !isValidRecordArray([content.founder]))
   ) return false;
 
   return Boolean(

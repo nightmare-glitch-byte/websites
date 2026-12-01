@@ -36,6 +36,38 @@ export default function TeamPage() {
         </h1>
       </section>
 
+      {content.founder?.name?.trim() ? (
+        <section className="mb-12 grid gap-8 rounded-[32px] border border-white/10 bg-[#091b2a] p-6 sm:p-9 lg:grid-cols-[240px_1fr] lg:items-center">
+          <div className="relative mx-auto flex h-56 w-56 items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950 lg:mx-0">
+            {content.founder.image ? (
+              <Image
+                unoptimized
+                fill
+                sizes="224px"
+                src={content.founder.image}
+                alt={content.founder.name}
+                className="object-cover"
+              />
+            ) : (
+              <Users size={42} />
+            )}
+          </div>
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Founder of AURA</div>
+            <h2 className="mt-3 text-3xl font-black text-white">{content.founder.name}</h2>
+            {content.founder.position ? (
+              <p className="mt-2 text-lg font-semibold text-slate-200">{content.founder.position}</p>
+            ) : null}
+            {content.founder.year ? (
+              <p className="mt-2 text-sm text-slate-400">Founded AURA in {content.founder.year}</p>
+            ) : null}
+            {content.founder.detail ? (
+              <p className="mt-5 max-w-3xl leading-7 text-slate-300">{content.founder.detail}</p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       <div role="tablist" aria-label="AURA teams by year" className="mb-8 flex flex-wrap justify-center gap-3">
         <button
           id="team-tab-current"

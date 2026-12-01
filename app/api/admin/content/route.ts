@@ -33,6 +33,7 @@ export async function PUT(request: Request) {
       ...content.aurathonEditions,
       ...content.team,
       ...(content.teamArchiveMembers ?? []),
+      ...(content.founder ? [content.founder] : []),
     ].some(
       (item) => !validImagePath(item.image),
     )

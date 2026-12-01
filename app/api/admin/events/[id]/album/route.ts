@@ -63,6 +63,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         ...content.aurathonEditions,
         ...content.team,
         ...(content.teamArchiveMembers ?? []),
+        ...(content.founder ? [content.founder] : []),
       ].map((item) => item.image);
       remainingImages.push(...events.map((item) => item.galleryCoverImage ?? ""));
       const orphanedMediaIds = [...new Set(

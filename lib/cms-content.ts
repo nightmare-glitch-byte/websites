@@ -10,6 +10,7 @@ export type CmsContent = {
   teamYear?: string;
   teamArchives?: CmsRecord[];
   teamArchiveMembers?: CmsRecord[];
+  founder?: CmsRecord;
   about: Record<string, string>;
 };
 
@@ -201,16 +202,16 @@ export function isCmsContent(value: unknown): value is CmsContent {
   if (!value || typeof value !== "object") return false;
 
   const content = value as Partial<CmsContent>;
+  const isRecord = (record: unknown): record is CmsRecord =>
+    Boolean(
+      record &&
+        typeof record === "object" &&
+        typeof (record as CmsRecord).id === "string" &&
+        Object.values(record).every((field) => typeof field === "string"),
+    );
   const isRecordList = (records: unknown): records is CmsRecord[] =>
     Array.isArray(records) &&
-    records.every((record) =>
-      Boolean(
-        record &&
-          typeof record === "object" &&
-          typeof record.id === "string" &&
-          Object.values(record).every((field) => typeof field === "string"),
-      ),
-    );
+    records.every(isRecord);
   const validTeamArchives = content.teamArchives === undefined || isRecordList(content.teamArchives);
   const validTeamArchiveMembers =
     content.teamArchiveMembers === undefined || isRecordList(content.teamArchiveMembers);
@@ -232,6 +233,7 @@ export function isCmsContent(value: unknown): value is CmsContent {
     archiveIds.size === teamArchives.length &&
     validTeamArchiveMembers &&
     teamArchiveMembers.every((member) => archiveIds.has(member.archiveId ?? "")) &&
+    (content.founder === undefined || isRecord(content.founder)) &&
     Boolean(
       content.about &&
         typeof content.about === "object" &&

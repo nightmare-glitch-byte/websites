@@ -5,14 +5,13 @@ import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import Image from "next/image";
 import {
   getEventGalleryItems,
-  getTeamMemberName,
-  getTeamMemberPosition,
   normalizeTeamMember,
   type CmsRecord,
 } from "@/lib/cms-content";
 import { useCmsContent } from "@/components/use-cms-content";
 
 type CollectionKey = "galleryItems" | "events" | "departments" | "aurathonEditions" | "team";
+type EditorCollectionKey = CollectionKey | "founder";
 
 type EditorField = {
   key: string;
@@ -21,7 +20,7 @@ type EditorField = {
   required?: boolean;
 };
 
-const collectionFields: Record<CollectionKey, EditorField[]> = {
+const collectionFields: Record<EditorCollectionKey, EditorField[]> = {
   galleryItems: [
     { key: "title", label: "Photo title", required: true },
     { key: "category", label: "Gallery folder", required: true },
@@ -59,14 +58,22 @@ const collectionFields: Record<CollectionKey, EditorField[]> = {
     { key: "detail", label: "Bio", multiline: true },
     { key: "image", label: "Uploaded image path" },
   ],
+  founder: [
+    { key: "name", label: "Founder name", required: true },
+    { key: "position", label: "Title / role" },
+    { key: "year", label: "Founding year" },
+    { key: "detail", label: "Biography", multiline: true },
+    { key: "image", label: "Uploaded photo" },
+  ],
 };
 
-const collectionLabels: Record<CollectionKey, string> = {
+const collectionLabels: Record<EditorCollectionKey, string> = {
   galleryItems: "Gallery photos",
   events: "Events",
   departments: "Departments",
   aurathonEditions: "AURATHON editions",
   team: "Team",
+  founder: "Founder profile",
 };
 
 const panelNames = ["1. Add event", "2. Add photos", "Departments", "AURATHON editions", "AURA copy", "Team"] as const;
@@ -274,7 +281,7 @@ function CollectionEditor({
   onDeleteAlbum,
   onSelectItem,
 }: {
-  collection: CollectionKey;
+  collection: EditorCollectionKey;
   items: CmsRecord[];
   categories: string[];
   onSave: (record: CmsRecord, options?: { createGalleryAlbum: boolean }) => Promise<boolean>;
@@ -656,6 +663,10 @@ export function AdminContentManager() {
   const [teamArchiveMessage, setTeamArchiveMessage] = useState("");
   const [teamArchiveError, setTeamArchiveError] = useState("");
   const [teamTransitionBusy, setTeamTransitionBusy] = useState(false);
+  const [teamYearSaving, setTeamYearSaving] = useState(false);
+  const [archiveSaving, setArchiveSaving] = useState(false);
+  const [archiveYearSaving, setArchiveYearSaving] = useState(false);
+  const [selectedArchiveId, setSelectedArchiveId] = useState("");
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const updateRecords = async (
@@ -786,6 +797,7 @@ export function AdminContentManager() {
         ],
       });
       setTeamYearInput("");
+      setSelectedArchiveId(archiveId);
       setTeamArchiveMessage(`AURA Team ${currentYear} is archived. Add the ${newYear} team members below.`);
       setSaveError("");
     } catch (error) {
@@ -793,6 +805,174 @@ export function AdminContentManager() {
       setTeamArchiveError(error instanceof Error ? error.message : "Could not archive the current team.");
     } finally {
       setTeamTransitionBusy(false);
+    }
+  };
+
+  const updateCurrentTeamYear = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const year = String(formData.get("teamYear") ?? "").trim();
+    const archives = content.teamArchives ?? [];
+    if (!year || year.length > 50) {
+      setTeamArchiveError("Enter a current team year or label of up to 50 characters.");
+      return;
+    }
+    if (archives.some((archive) => archive.year.trim().toLowerCase() === year.toLowerCase())) {
+      setTeamArchiveError("That year already belongs to a previous team.");
+      return;
+    }
+
+    setTeamYearSaving(true);
+    setTeamArchiveError("");
+    setTeamArchiveMessage("");
+    try {
+      await saveContent({ ...content, teamYear: year });
+      setTeamArchiveMessage(`Current team year updated to ${year}.`);
+      setSaveError("");
+    } catch (error) {
+      console.error("Unable to update the current team year.", error);
+      setTeamArchiveError(error instanceof Error ? error.message : "Could not update the current team year.");
+    } finally {
+      setTeamYearSaving(false);
+    }
+  };
+
+  const createPreviousTeam = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const year = String(formData.get("archiveYear") ?? "").trim();
+    const archives = content.teamArchives ?? [];
+    const currentYear = content.teamYear || "2025-26";
+    if (!year || year.length > 50) {
+      setTeamArchiveError("Enter a previous team year or label of up to 50 characters.");
+      return;
+    }
+    if ([currentYear, ...archives.map((archive) => archive.year)].some(
+      (existingYear) => existingYear.trim().toLowerCase() === year.toLowerCase(),
+    )) {
+      setTeamArchiveError("That team year already exists. Choose a different year.");
+      return;
+    }
+
+    setArchiveSaving(true);
+    setTeamArchiveError("");
+    setTeamArchiveMessage("");
+    const archiveId = newId();
+    try {
+      await saveContent({
+        ...content,
+        teamArchives: [...archives, { id: archiveId, year }],
+        teamArchiveMembers: content.teamArchiveMembers ?? [],
+      });
+      setSelectedArchiveId(archiveId);
+      setTeamArchiveMessage(`AURA Team ${year} was added. Add its members below.`);
+      setSaveError("");
+      form.reset();
+    } catch (error) {
+      console.error("Unable to add a previous AURA team.", error);
+      setTeamArchiveError(error instanceof Error ? error.message : "Could not add the previous team.");
+    } finally {
+      setArchiveSaving(false);
+    }
+  };
+
+  const updatePreviousTeamYear = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const archive = (content.teamArchives ?? []).find((item) => item.id === selectedArchiveId);
+    if (!archive) return;
+    const formData = new FormData(event.currentTarget);
+    const year = String(formData.get("archiveYear") ?? "").trim();
+    if (!year || year.length > 50) {
+      setTeamArchiveError("Enter a previous team year or label of up to 50 characters.");
+      return;
+    }
+    if (
+      [content.teamYear || "2025-26", ...(content.teamArchives ?? [])
+        .filter((item) => item.id !== archive.id)
+        .map((item) => item.year)]
+        .some((existingYear) => existingYear.trim().toLowerCase() === year.toLowerCase())
+    ) {
+      setTeamArchiveError("That team year already exists. Choose a different year.");
+      return;
+    }
+
+    setArchiveYearSaving(true);
+    setTeamArchiveError("");
+    setTeamArchiveMessage("");
+    try {
+      await saveContent({
+        ...content,
+        teamArchives: (content.teamArchives ?? []).map((item) =>
+          item.id === archive.id ? { ...item, year } : item,
+        ),
+      });
+      setTeamArchiveMessage(`Previous team year updated to ${year}.`);
+      setSaveError("");
+    } catch (error) {
+      console.error("Unable to update a previous team year.", error);
+      setTeamArchiveError(error instanceof Error ? error.message : "Could not update the previous team year.");
+    } finally {
+      setArchiveYearSaving(false);
+    }
+  };
+
+  const saveArchivedMember = async (archiveId: string, record: CmsRecord) => {
+    const members = content.teamArchiveMembers ?? [];
+    const archivedMember = { ...record, archiveId };
+    const updatedMembers = members.some((member) => member.id === record.id)
+      ? members.map((member) => member.id === record.id ? archivedMember : member)
+      : [...members, archivedMember];
+    try {
+      await saveContent({ ...content, teamArchiveMembers: updatedMembers });
+      setSaveError("");
+      return true;
+    } catch (error) {
+      console.error("Unable to save a previous team member.", error);
+      setSaveError(error instanceof Error ? error.message : "Could not save this previous team member.");
+      return false;
+    }
+  };
+
+  const removeArchivedMember = async (archiveId: string, memberId: string) => {
+    try {
+      await saveContent({
+        ...content,
+        teamArchiveMembers: (content.teamArchiveMembers ?? []).filter(
+          (member) => member.archiveId !== archiveId || member.id !== memberId,
+        ),
+      });
+      setSaveError("");
+    } catch (error) {
+      console.error("Unable to delete a previous team member.", error);
+      setSaveError(error instanceof Error ? error.message : "Could not delete this previous team member.");
+      throw error;
+    }
+  };
+
+  const saveFounder = async (record: CmsRecord) => {
+    try {
+      await saveContent({ ...content, founder: record });
+      setSaveError("");
+      return true;
+    } catch (error) {
+      console.error("Unable to save the AURA founder profile.", error);
+      setSaveError(error instanceof Error ? error.message : "Could not save the founder profile.");
+      return false;
+    }
+  };
+
+  const removeFounder = async (id: string) => {
+    if (content.founder?.id !== id) return;
+    const contentWithoutFounder = { ...content };
+    delete contentWithoutFounder.founder;
+    try {
+      await saveContent(contentWithoutFounder);
+      setSaveError("");
+    } catch (error) {
+      console.error("Unable to remove the AURA founder profile.", error);
+      setSaveError(error instanceof Error ? error.message : "Could not remove the founder profile.");
+      throw error;
     }
   };
 
@@ -1065,6 +1245,10 @@ export function AdminContentManager() {
     Team: "team",
   };
   const activeCollection = collectionsByPanel[panel];
+  const selectedArchive = (content.teamArchives ?? []).find((archive) => archive.id === selectedArchiveId);
+  const selectedArchivedMembers = selectedArchive
+    ? (content.teamArchiveMembers ?? []).filter((member) => member.archiveId === selectedArchive.id)
+    : [];
 
   if (!loaded) {
     if (storageError) {
@@ -1287,86 +1471,204 @@ export function AdminContentManager() {
       ) : activeCollection ? (
         <>
           {activeCollection === "team" ? (
-            <section className="mb-6 grid gap-5 lg:grid-cols-2">
-              <div className="rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
-                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Current team · AURA Team {content.teamYear || "2025-26"}</div>
-                <h3 className="mt-2 text-xl font-bold text-white">Start a new team</h3>
+            <>
+              <section className="mb-6 rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
+                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Society founder</div>
+                <h3 className="mt-2 text-xl font-bold text-white">Founder profile</h3>
                 <p className="mt-2 text-sm leading-6 text-slate-300">
-                  The current team and its photos will be archived automatically before the new roster is started.
+                  This profile appears on the public Team page once a name is saved.
                 </p>
-                <form onSubmit={createNewTeam} className="mt-4 flex flex-wrap gap-2">
-                  <input
-                    value={teamYearInput}
-                    onChange={(event) => setTeamYearInput(event.target.value)}
-                    aria-label="New team year"
-                    placeholder="For example, 2026-27"
-                    maxLength={50}
-                    required
-                    disabled={teamTransitionBusy}
-                    className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                <div className="mt-5">
+                  <CollectionEditor
+                    key={`founder-${content.founder?.id ?? "new"}`}
+                    collection="founder"
+                    items={content.founder ? [content.founder] : []}
+                    categories={content.galleryCategories}
+                    onSave={saveFounder}
+                    onDelete={removeFounder}
                   />
-                  <button
-                    type="submit"
-                    disabled={teamTransitionBusy}
-                    className="rounded-xl bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-50"
-                  >
-                    {teamTransitionBusy ? "Archiving…" : "Archive & start"}
-                  </button>
-                </form>
-                {teamArchiveError ? <p role="alert" className="mt-3 text-sm text-red-200">{teamArchiveError}</p> : null}
-                {teamArchiveMessage ? <p role="status" className="mt-3 text-sm text-emerald-200">{teamArchiveMessage}</p> : null}
-              </div>
-
-              <div className="rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
-                <h3 className="text-xl font-bold text-white">Previous teams</h3>
-                <p className="mt-2 text-sm text-slate-300">Archived rosters remain available on the public Team page.</p>
-                <div className="mt-4 space-y-2">
-                  {(content.teamArchives ?? []).slice().reverse().map((archive) => {
-                    const members = (content.teamArchiveMembers ?? []).filter(
-                      (member) => member.archiveId === archive.id,
-                    );
-                    return (
-                      <details key={archive.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                        <summary className="cursor-pointer font-semibold text-white">
-                          AURA Team {archive.year} <span className="text-xs font-normal text-slate-400">· {members.length} members</span>
-                        </summary>
-                        {members.length ? (
-                          <ul className="mt-3 space-y-2 text-sm text-slate-300">
-                            {members.map((member) => (
-                              <li key={member.id}>
-                                {getTeamMemberPosition(member)}
-                                {getTeamMemberName(member) ? ` · ${getTeamMemberName(member)}` : ""}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="mt-3 text-sm text-slate-400">No member profiles were saved for this year.</p>
-                        )}
-                      </details>
-                    );
-                  })}
-                  {(content.teamArchives ?? []).length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">No previous teams yet.</p>
-                  ) : null}
                 </div>
-              </div>
-            </section>
+              </section>
+
+              <section className="mb-6 grid gap-5 lg:grid-cols-2">
+                <div className="rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Current team</div>
+                  <h3 className="mt-2 text-xl font-bold text-white">AURA Team {content.teamYear || "2025-26"}</h3>
+                  <form onSubmit={updateCurrentTeamYear} className="mt-4 flex flex-wrap gap-2">
+                    <input
+                      key={content.teamYear}
+                      name="teamYear"
+                      defaultValue={content.teamYear || "2025-26"}
+                      aria-label="Current team year"
+                      maxLength={50}
+                      required
+                      disabled={teamYearSaving}
+                      className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={teamYearSaving}
+                      className="rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {teamYearSaving ? "Saving…" : "Update current year"}
+                    </button>
+                  </form>
+
+                  <h4 className="mt-6 font-semibold text-white">Archive current team and start a new one</h4>
+                  <p className="mt-2 text-sm leading-6 text-slate-300">
+                    The current members and their photos will be preserved in the previous teams list.
+                  </p>
+                  <form onSubmit={createNewTeam} className="mt-3 flex flex-wrap gap-2">
+                    <input
+                      value={teamYearInput}
+                      onChange={(event) => setTeamYearInput(event.target.value)}
+                      aria-label="New team year"
+                      placeholder="For example, 2026-27"
+                      maxLength={50}
+                      required
+                      disabled={teamTransitionBusy}
+                      className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={teamTransitionBusy}
+                      className="rounded-xl bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-4 py-3 text-sm font-bold text-slate-950 disabled:opacity-50"
+                    >
+                      {teamTransitionBusy ? "Archiving…" : "Archive & start"}
+                    </button>
+                  </form>
+                </div>
+
+                <div className="rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
+                  <h3 className="text-xl font-bold text-white">Previous teams</h3>
+                  <p className="mt-2 text-sm text-slate-300">Add past rosters manually or select a year to edit its members.</p>
+                  <form onSubmit={createPreviousTeam} className="mt-4 flex flex-wrap gap-2">
+                    <input
+                      key={`new-archive-${(content.teamArchives ?? []).length}`}
+                      name="archiveYear"
+                      aria-label="Previous team year"
+                      placeholder="Previous team year, e.g. 2023-24"
+                      maxLength={50}
+                      required
+                      disabled={archiveSaving}
+                      className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={archiveSaving}
+                      className="rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {archiveSaving ? "Adding…" : "Add previous team"}
+                    </button>
+                  </form>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {(content.teamArchives ?? []).slice().reverse().map((archive) => {
+                      const memberCount = (content.teamArchiveMembers ?? []).filter(
+                        (member) => member.archiveId === archive.id,
+                      ).length;
+                      return (
+                        <button
+                          key={archive.id}
+                          type="button"
+                          aria-pressed={selectedArchiveId === archive.id}
+                          onClick={() => setSelectedArchiveId(archive.id)}
+                          className={`rounded-full border px-4 py-2 text-sm font-semibold ${
+                            selectedArchiveId === archive.id
+                              ? "border-[#ffb347] bg-[#ffb347] text-slate-950"
+                              : "border-white/10 bg-white/5 text-slate-200"
+                          }`}
+                        >
+                          AURA Team {archive.year} · {memberCount} members
+                        </button>
+                      );
+                    })}
+                    {(content.teamArchives ?? []).length === 0 ? (
+                      <p className="w-full rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">No previous teams yet.</p>
+                    ) : null}
+                  </div>
+                </div>
+              </section>
+
+              {teamArchiveError ? <p role="alert" className="mb-4 text-sm text-red-200">{teamArchiveError}</p> : null}
+              {teamArchiveMessage ? <p role="status" className="mb-4 text-sm text-emerald-200">{teamArchiveMessage}</p> : null}
+
+              {selectedArchive ? (
+                <section className="mb-6 rounded-[26px] border border-white/10 bg-slate-950/30 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Edit previous roster</div>
+                      <h3 className="mt-2 text-xl font-bold text-white">AURA Team {selectedArchive.year}</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedArchiveId("")}
+                      className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200"
+                    >
+                      Close editor
+                    </button>
+                  </div>
+                  <form onSubmit={updatePreviousTeamYear} className="mt-4 flex flex-wrap gap-2">
+                    <input
+                      key={`${selectedArchive.id}-${selectedArchive.year}`}
+                      name="archiveYear"
+                      defaultValue={selectedArchive.year}
+                      aria-label="Edit previous team year"
+                      maxLength={50}
+                      required
+                      disabled={archiveYearSaving}
+                      className="min-w-52 flex-1 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={archiveYearSaving}
+                      className="rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {archiveYearSaving ? "Saving…" : "Save team year"}
+                    </button>
+                  </form>
+                  <div className="mt-6">
+                    <CollectionEditor
+                      key={`archive-members-${selectedArchive.id}`}
+                      collection="team"
+                      items={selectedArchivedMembers}
+                      categories={content.galleryCategories}
+                      onSave={(record) => saveArchivedMember(selectedArchive.id, record)}
+                      onDelete={(memberId) => removeArchivedMember(selectedArchive.id, memberId)}
+                    />
+                  </div>
+                </section>
+              ) : null}
+            </>
           ) : null}
-          <CollectionEditor
-            key={activeCollection === "team" ? `team-${content.teamYear || "2025-26"}` : activeCollection}
-            collection={activeCollection}
-            items={content[activeCollection]}
-            categories={content.galleryCategories}
-            onSave={(record) => updateRecords(activeCollection, record)}
-            onDelete={(id) => removeRecord(activeCollection, id)}
-            hasAlbum={(event) => Boolean(
-              event.galleryFolder?.trim() ||
-              getEventGalleryItems(event, content.events, content.galleryItems).length,
-            )}
-            onCreateAlbum={createEventAlbum}
-            onDeleteAlbum={deleteEventAlbum}
-            onSelectItem={(id) => setSelectedEventId(id)}
-          />
+          {activeCollection === "team" ? (
+            <section className="mt-8">
+              <h3 className="mb-4 text-xl font-bold text-white">Current team members</h3>
+              <CollectionEditor
+                key={`team-${content.teamYear || "2025-26"}`}
+                collection="team"
+                items={content.team}
+                categories={content.galleryCategories}
+                onSave={(record) => updateRecords("team", record)}
+                onDelete={(id) => removeRecord("team", id)}
+              />
+            </section>
+          ) : (
+            <CollectionEditor
+              key={activeCollection}
+              collection={activeCollection}
+              items={content[activeCollection]}
+              categories={content.galleryCategories}
+              onSave={(record) => updateRecords(activeCollection, record)}
+              onDelete={(id) => removeRecord(activeCollection, id)}
+              hasAlbum={(event) => Boolean(
+                event.galleryFolder?.trim() ||
+                getEventGalleryItems(event, content.events, content.galleryItems).length,
+              )}
+              onCreateAlbum={createEventAlbum}
+              onDeleteAlbum={deleteEventAlbum}
+              onSelectItem={(id) => setSelectedEventId(id)}
+            />
+          )}
         </>
       ) : (
         <AboutEditor
