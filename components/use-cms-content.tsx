@@ -19,7 +19,7 @@ type CmsSnapshot = {
 
 type CmsContextValue = CmsSnapshot & {
   saveContent: (content: CmsContent) => Promise<void>;
-  refreshContent: () => Promise<boolean>;
+  refreshContent: (options?: { force?: boolean }) => Promise<boolean>;
 };
 
 const CmsContentContext = createContext<CmsContextValue | null>(null);
@@ -40,33 +40,42 @@ export function CmsContentProvider({
   });
   const consecutiveFailures = useRef(0);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const refreshInProgress = useRef(false);
+  const refreshInProgress = useRef<{ promise: Promise<boolean> } | null>(null);
 
-  const refreshContent = useCallback(async () => {
-    if (refreshInProgress.current) return false;
-    refreshInProgress.current = true;
-    try {
-      const response = await fetch("/api/content", { cache: "no-store" });
-      if (!response.ok) throw new Error(`Content request failed (${response.status}).`);
-      const body: unknown = await response.json();
-      if (!body || typeof body !== "object" || !isCmsContent((body as Record<string, unknown>).content)) {
-        throw new Error("The content service returned invalid content.");
-      }
-
-      setSnapshot({ content: (body as { content: CmsContent }).content, loaded: true, storageError: "" });
-      consecutiveFailures.current = 0;
-      return true;
-    } catch (error) {
-      console.error("Unable to refresh AURA content from the database.", error);
-      consecutiveFailures.current += 1;
-      setSnapshot((current) => ({
-        ...current,
-        storageError: "Could not refresh published site content. Showing the last successfully loaded version.",
-      }));
-      return false;
-    } finally {
-      refreshInProgress.current = false;
+  const refreshContent = useCallback(async (options?: { force?: boolean }) => {
+    if (refreshInProgress.current) {
+      if (!options?.force) return refreshInProgress.current.promise;
+      await refreshInProgress.current.promise;
     }
+    if (refreshInProgress.current) return refreshInProgress.current.promise;
+
+    const request = { promise: Promise.resolve(false) };
+    refreshInProgress.current = request;
+    request.promise = (async () => {
+      try {
+        const response = await fetch("/api/content", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Content request failed (${response.status}).`);
+        const body: unknown = await response.json();
+        if (!body || typeof body !== "object" || !isCmsContent((body as Record<string, unknown>).content)) {
+          throw new Error("The content service returned invalid content.");
+        }
+
+        setSnapshot({ content: (body as { content: CmsContent }).content, loaded: true, storageError: "" });
+        consecutiveFailures.current = 0;
+        return true;
+      } catch (error) {
+        console.error("Unable to refresh AURA content from the database.", error);
+        consecutiveFailures.current += 1;
+        setSnapshot((current) => ({
+          ...current,
+          storageError: "Could not refresh published site content. Showing the last successfully loaded version.",
+        }));
+        return false;
+      } finally {
+        if (refreshInProgress.current === request) refreshInProgress.current = null;
+      }
+    })();
+    return request.promise;
   }, []);
 
   useEffect(() => {
@@ -75,13 +84,19 @@ export function CmsContentProvider({
       const refreshed = await refreshContent();
       if (!active || refreshed) return;
       const delay = Math.min(15_000 * 2 ** Math.min(consecutiveFailures.current - 1, 5), 5 * 60_000);
-      refreshTimer.current = setTimeout(() => { void refreshAndRetry(); }, delay);
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        void refreshAndRetry();
+      }, delay);
     };
     const refreshWhenVisible = () => {
       if (document.visibilityState !== "visible") return;
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
-      refreshTimer.current = null;
-      void refreshAndRetry();
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        void refreshAndRetry();
+      }, 200);
     };
 
     void refreshAndRetry();

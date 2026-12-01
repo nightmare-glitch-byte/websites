@@ -45,9 +45,12 @@ export function getEventGalleryItems(event: CmsRecord, events: CmsRecord[], gall
   );
 
   return galleryItems.filter((item) => {
-    if (!folder) return photoMetaMatchesEvent(item, event);
-    if (item.category?.trim().toLowerCase() !== folder) return false;
-    return !folderIsShared || photoMetaMatchesEvent(item, event);
+    if (photoMetaMatchesEvent(item, event)) return true;
+    return Boolean(
+      folder &&
+        !folderIsShared &&
+        item.category?.trim().toLowerCase() === folder,
+    );
   });
 }
 

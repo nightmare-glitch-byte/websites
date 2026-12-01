@@ -915,14 +915,23 @@ export function AdminContentManager() {
       const response = await fetch(`/api/admin/events/${encodeURIComponent(event.id)}/album`, {
         method: "DELETE",
       });
-      const body: unknown = await response.json();
+      let body: unknown = null;
+      try {
+        body = await response.json();
+      } catch {
+        if (response.ok) throw new Error("The album service returned an invalid response.");
+      }
+      const refreshed = await refreshContent({ force: true });
       if (!response.ok) {
         const message = body && typeof body === "object" && "error" in body
           ? String(body.error)
           : "Could not delete this event album.";
+        if (!refreshed) {
+          throw new Error(`${message} The latest content could not be refreshed; reload the page to check the album status.`);
+        }
         throw new Error(message);
       }
-      if (!await refreshContent()) {
+      if (!refreshed) {
         throw new Error("The album was deleted, but the latest content could not be refreshed. Reload the page.");
       }
       setUploadMessage(`Album deleted for “${event.title}”. The event remains.`);
