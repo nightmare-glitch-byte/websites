@@ -273,7 +273,7 @@ function CollectionEditor({
   collection: CollectionKey;
   items: CmsRecord[];
   categories: string[];
-  onSave: (record: CmsRecord) => Promise<boolean>;
+  onSave: (record: CmsRecord, options?: { createGalleryAlbum: boolean }) => Promise<boolean>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const fields = collectionFields[collection];
@@ -283,6 +283,7 @@ function CollectionEditor({
   const [busy, setBusy] = useState(false);
   const [detachedImage, setDetachedImage] = useState("");
   const [detachedImageReady, setDetachedImageReady] = useState(false);
+  const [createGalleryAlbum, setCreateGalleryAlbum] = useState(true);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
   const beginNew = () => {
@@ -291,6 +292,7 @@ function CollectionEditor({
     setMessage("");
     setDetachedImage("");
     setDetachedImageReady(false);
+    setCreateGalleryAlbum(true);
   };
 
   const edit = (record: CmsRecord) => {
@@ -299,6 +301,7 @@ function CollectionEditor({
     setMessage("");
     setDetachedImage("");
     setDetachedImageReady(false);
+    setCreateGalleryAlbum(Boolean(record.galleryFolder?.trim()));
   };
 
   const updateField = (key: string, value: string) => {
@@ -318,14 +321,20 @@ function CollectionEditor({
     }
     setBusy(true);
     try {
-      if (!await onSave({ ...draft, id: editingId || newId() })) {
+      if (!await onSave(
+        { ...draft, id: editingId || newId() },
+        collection === "events" ? { createGalleryAlbum } : undefined,
+      )) {
         setMessage("Unable to save. See the error above and try again.");
         return;
       }
       setMessage("Changes saved to the database and published on the site.");
       setEditingId(editingId);
       if (detachedImage) setDetachedImageReady(true);
-      if (!editingId) setDraft(makeBlankRecord(fields));
+      if (!editingId) {
+        setDraft(makeBlankRecord(fields));
+        setCreateGalleryAlbum(true);
+      }
     } catch (error) {
       console.error("Unable to save AURA content.", error);
       setMessage(error instanceof Error ? error.message : "Could not save changes to the database.");
@@ -514,6 +523,20 @@ function CollectionEditor({
             ) : null}
           </div>
         ))}
+        {collection === "events" && !editingId ? (
+          <label className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={createGalleryAlbum}
+              onChange={(event) => setCreateGalleryAlbum(event.target.checked)}
+              className="mt-1 accent-[#ffb347]"
+            />
+            <span>
+              <span className="block font-semibold text-white">Create a photo album for this event</span>
+              <span className="mt-1 block text-xs text-slate-400">You can also create the album later from Step 2.</span>
+            </span>
+          </label>
+        ) : null}
         {message ? <p role="status" className="text-sm text-[#ffdca8]">{message}</p> : null}
         <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">
           <Save size={16} /> {busy ? "Saving..." : "Save changes"}
@@ -567,7 +590,7 @@ function AboutEditor({ values, onSave }: { values: Record<string, string>; onSav
 }
 
 export function AdminContentManager() {
-  const { content, saveContent, storageError, loaded } = useCmsContent();
+  const { content, saveContent, refreshContent, storageError, loaded } = useCmsContent();
   const [panel, setPanel] = useState<PanelName>("1. Add event");
   const [categoryName, setCategoryName] = useState("");
   const [categoryMessage, setCategoryMessage] = useState("");
@@ -577,6 +600,7 @@ export function AdminContentManager() {
   const [uploadProgress, setUploadProgress] = useState("");
   const [uploadBusy, setUploadBusy] = useState(false);
   const [coverSaving, setCoverSaving] = useState(false);
+  const [albumDeleting, setAlbumDeleting] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [teamYearInput, setTeamYearInput] = useState("");
   const [teamArchiveMessage, setTeamArchiveMessage] = useState("");
@@ -584,7 +608,11 @@ export function AdminContentManager() {
   const [teamTransitionBusy, setTeamTransitionBusy] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  const updateRecords = async (collection: CollectionKey, record: CmsRecord) => {
+  const updateRecords = async (
+    collection: CollectionKey,
+    record: CmsRecord,
+    options?: { createGalleryAlbum: boolean },
+  ) => {
     const items = content[collection];
     const exists = items.some((item) => item.id === record.id);
     const existingRecord = exists ? items.find((item) => item.id === record.id) : undefined;
@@ -593,33 +621,43 @@ export function AdminContentManager() {
     let updatedGalleryItems = content.galleryItems;
     let updatedEvents = content.events;
     if (collection === "events") {
-      const requestedFolder = record.galleryFolder?.trim() || existingRecord?.galleryFolder?.trim();
-      const folderIsUsedByAnotherEvent = requestedFolder
-        ? content.events.some(
-            (event) =>
-              event.id !== record.id &&
-              event.galleryFolder?.trim().toLowerCase() === requestedFolder.toLowerCase(),
-          )
-        : false;
-      const folder = requestedFolder && !folderIsUsedByAnotherEvent
-        ? updatedCategories.find((category) => category.toLowerCase() === requestedFolder.toLowerCase()) || requestedFolder
-        : getUniqueEventFolder(record.title, updatedCategories, content.events, record.id);
-      updatedRecord = {
-        ...record,
-        galleryFolder: folder,
-        galleryCoverImage: record.galleryCoverImage ?? existingRecord?.galleryCoverImage ?? "",
-      };
-      const previousAlbumPhotos = existingRecord
-        ? getEventGalleryItems(existingRecord, content.events, content.galleryItems)
-        : [];
-      if (existingRecord?.galleryFolder?.trim().toLowerCase() !== folder.toLowerCase()) {
-        const previousAlbumPhotoIds = new Set(previousAlbumPhotos.map((photo) => photo.id));
-        updatedGalleryItems = content.galleryItems.map((photo) =>
-          previousAlbumPhotoIds.has(photo.id) ? { ...photo, category: folder } : photo,
-        );
-      }
-      if (!updatedCategories.some((category) => category.toLowerCase() === folder.toLowerCase())) {
-        updatedCategories = [...updatedCategories, folder];
+      const existingFolder = existingRecord?.galleryFolder?.trim();
+      const shouldCreateAlbum = existingRecord
+        ? Boolean(existingFolder) || options?.createGalleryAlbum === true
+        : options?.createGalleryAlbum ?? true;
+      if (shouldCreateAlbum) {
+        const requestedFolder = record.galleryFolder?.trim() || existingFolder;
+        const folderIsUsedByAnotherEvent = requestedFolder
+          ? content.events.some(
+              (event) =>
+                event.id !== record.id &&
+                event.galleryFolder?.trim().toLowerCase() === requestedFolder.toLowerCase(),
+            )
+          : false;
+        const folder = requestedFolder && !folderIsUsedByAnotherEvent
+          ? updatedCategories.find((category) => category.toLowerCase() === requestedFolder.toLowerCase()) || requestedFolder
+          : getUniqueEventFolder(record.title, updatedCategories, content.events, record.id);
+        updatedRecord = {
+          ...record,
+          galleryFolder: folder,
+          galleryCoverImage: record.galleryCoverImage ?? existingRecord?.galleryCoverImage ?? "",
+        };
+        const previousAlbumPhotos = existingRecord
+          ? getEventGalleryItems(existingRecord, content.events, content.galleryItems)
+          : [];
+        if (existingRecord?.galleryFolder?.trim().toLowerCase() !== folder.toLowerCase()) {
+          const previousAlbumPhotoIds = new Set(previousAlbumPhotos.map((photo) => photo.id));
+          updatedGalleryItems = content.galleryItems.map((photo) =>
+            previousAlbumPhotoIds.has(photo.id) ? { ...photo, category: folder } : photo,
+          );
+        }
+        if (!updatedCategories.some((category) => category.toLowerCase() === folder.toLowerCase())) {
+          updatedCategories = [...updatedCategories, folder];
+        }
+      } else {
+        updatedRecord = { ...record };
+        delete updatedRecord.galleryFolder;
+        delete updatedRecord.galleryCoverImage;
       }
     }
     const updatedCollectionRecords = exists
@@ -646,7 +684,9 @@ export function AdminContentManager() {
       });
       if (collection === "events") {
         setSelectedEventId(updatedRecord.id);
-        setUploadMessage(`Event saved. Its gallery folder is “${updatedRecord.galleryFolder}”.`);
+        setUploadMessage(updatedRecord.galleryFolder
+          ? `Event saved. Its gallery folder is “${updatedRecord.galleryFolder}”.`
+          : "Event saved without an album. You can create one later in Step 2.");
       }
       setSaveError("");
       return true;
@@ -779,6 +819,55 @@ export function AdminContentManager() {
       setUploadError(error instanceof Error ? error.message : "Could not save this album cover.");
     } finally {
       setCoverSaving(false);
+    }
+  };
+
+  const createEventAlbum = async () => {
+    if (!selectedEvent || selectedEvent.galleryFolder?.trim()) return;
+    setCoverSaving(true);
+    setUploadError("");
+    setUploadMessage("");
+    try {
+      if (await updateRecords("events", selectedEvent, { createGalleryAlbum: true })) {
+        setUploadMessage(`Album created for “${selectedEvent.title}”. You can now add photos.`);
+      }
+    } finally {
+      setCoverSaving(false);
+    }
+  };
+
+  const deleteEventAlbum = async () => {
+    if (!selectedEvent?.galleryFolder?.trim()) return;
+    const photoCount = getEventGalleryItems(selectedEvent, content.events, content.galleryItems)
+      .filter((item) => Boolean(item.image)).length;
+    const photoLabel = photoCount === 1 ? "1 image" : `${photoCount} images`;
+    if (!window.confirm(
+      `Delete the album for “${selectedEvent.title}” and remove its ${photoLabel} from storage? The event will remain.`,
+    )) return;
+
+    setAlbumDeleting(true);
+    setUploadError("");
+    setUploadMessage("");
+    try {
+      const response = await fetch(`/api/admin/events/${encodeURIComponent(selectedEvent.id)}/album`, {
+        method: "DELETE",
+      });
+      const body: unknown = await response.json();
+      if (!response.ok) {
+        const message = body && typeof body === "object" && "error" in body
+          ? String(body.error)
+          : "Could not delete this event album.";
+        throw new Error(message);
+      }
+      if (!await refreshContent()) {
+        throw new Error("The album was deleted, but the latest content could not be refreshed. Reload the page.");
+      }
+      setUploadMessage(`Album deleted for “${selectedEvent.title}”. The event remains.`);
+    } catch (error) {
+      console.error("Unable to delete event album.", error);
+      setUploadError(error instanceof Error ? error.message : "Could not delete this event album.");
+    } finally {
+      setAlbumDeleting(false);
     }
   };
 
@@ -928,7 +1017,7 @@ export function AdminContentManager() {
 
       {panel === "1. Add event" ? (
         <p className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm leading-6 text-slate-300">
-          Step 1: Enter the event name, date, location, and description. Saving creates a matching photo folder automatically. Then open Step 2 to upload its photos.
+          Step 1: Enter the event name, date, location, and description. Choose whether to create an album now; you can also add one later from Step 2.
         </p>
       ) : null}
 
@@ -938,14 +1027,14 @@ export function AdminContentManager() {
             <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">Step 2 of 2</div>
             <h3 className="mt-2 text-xl font-bold text-white">Choose an event, then choose photos</h3>
             <p className="mt-2 text-sm leading-6 text-slate-300">
-              Each event has its own folder. Select an existing event or create one in Step 1, then choose one or more images; each image is added directly to that event and published automatically.
+              Select an existing event or create one in Step 1. If it has no album yet, create one here or choose photos to create it automatically.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto]">
               <label className="block text-sm font-medium text-slate-300">
                 Event
                 <select
                   value={selectedEventId}
-                  disabled={uploadBusy || coverSaving}
+                  disabled={uploadBusy || coverSaving || albumDeleting}
                   onChange={(event) => {
                     setSelectedEventId(event.target.value);
                     setUploadError("");
@@ -964,7 +1053,7 @@ export function AdminContentManager() {
               <div className="flex items-end">
                 <button
                   type="button"
-                  disabled={uploadBusy || coverSaving || !content.events.some((event) => event.id === selectedEventId)}
+                  disabled={uploadBusy || coverSaving || albumDeleting || !content.events.some((event) => event.id === selectedEventId)}
                   onClick={() => uploadInputRef.current?.click()}
                   className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                 >
@@ -976,30 +1065,56 @@ export function AdminContentManager() {
                   accept="image/png,image/jpeg,image/webp,image/gif"
                   multiple
                   aria-label="Choose gallery photos"
-                  disabled={uploadBusy || coverSaving}
+                  disabled={uploadBusy || coverSaving || albumDeleting}
                   className="sr-only"
                   onChange={uploadPhotos}
                 />
               </div>
             </div>
             <p className="mt-3 text-xs text-slate-400">PNG, JPEG, WebP, or GIF · up to 50 MB selected · files over 10 MB compress to 5 MB · large GIFs must be under 10 MB</p>
-            {selectedEvent ? (
+            {selectedEvent && !selectedEvent.galleryFolder?.trim() ? (
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
+                <div>
+                  <h4 className="font-semibold text-white">No album yet</h4>
+                  <p className="mt-1 text-xs text-slate-400">Create an album now, or choose photos to create one automatically.</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={coverSaving || uploadBusy || albumDeleting}
+                  onClick={() => void createEventAlbum()}
+                  className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {coverSaving ? "Creating…" : "Create album"}
+                </button>
+              </div>
+            ) : null}
+            {selectedEvent?.galleryFolder?.trim() ? (
               <div className="mt-6 border-t border-white/10 pt-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h4 className="font-semibold text-white">Album cover</h4>
                     <p className="mt-1 text-xs text-slate-400">Choose a photo already uploaded to this event. The first photo is used until you choose a cover.</p>
                   </div>
-                  {selectedEvent.galleryCoverImage ? (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedEvent.galleryCoverImage ? (
+                      <button
+                        type="button"
+                        disabled={coverSaving || uploadBusy || albumDeleting}
+                        onClick={() => void saveAlbumCover("")}
+                        className="rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"
+                      >
+                        Use first photo
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      disabled={coverSaving || uploadBusy}
-                      onClick={() => void saveAlbumCover("")}
-                      className="rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50"
+                      disabled={coverSaving || uploadBusy || albumDeleting}
+                      onClick={() => void deleteEventAlbum()}
+                      className="inline-flex items-center gap-2 rounded-full border border-red-300/20 px-3 py-2 text-xs font-semibold text-red-200 disabled:opacity-50"
                     >
-                      Use first photo
+                      <Trash2 size={14} /> {albumDeleting ? "Deleting…" : "Delete album"}
                     </button>
-                  ) : null}
+                  </div>
                 </div>
                 {selectedEventPhotos.length ? (
                   <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1012,7 +1127,7 @@ export function AdminContentManager() {
                           key={photo.id}
                           type="button"
                           aria-pressed={isCover}
-                          disabled={coverSaving || uploadBusy}
+                          disabled={coverSaving || uploadBusy || albumDeleting}
                           onClick={() => void saveAlbumCover(photo.image)}
                           className={`overflow-hidden rounded-xl border text-left transition disabled:opacity-50 ${
                             isCover ? "border-[#ffb347] ring-2 ring-[#ffb347]/30" : "border-white/10 hover:border-white/30"

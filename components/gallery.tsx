@@ -32,7 +32,7 @@ export function GalleryGrid() {
   );
   const openAlbumId = manualAlbumSelection ? expandedAlbumId : requestedEventId ?? "";
   const albums = useMemo(
-    () => content.events.map((event) => {
+    () => content.events.filter((event) => Boolean(event.galleryFolder?.trim())).map((event) => {
       const photos = getEventGalleryItems(event, content.events, content.galleryItems)
         .filter((item) => Boolean(item.image));
       const cover = photos.find((photo) => photo.image === event.galleryCoverImage) ?? photos[0] ?? null;

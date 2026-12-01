@@ -27,9 +27,10 @@ export default function EventsPage() {
 
       <section className="space-y-6">
         {content.events.map((event) => {
-          const galleryPhotoCount = getEventGalleryItems(event, content.events, content.galleryItems)
+          const hasAlbum = Boolean(event.galleryFolder?.trim());
+          const galleryPhotoCount = hasAlbum ? getEventGalleryItems(event, content.events, content.galleryItems)
             .filter((item) => Boolean(item.image))
-            .length;
+            .length : 0;
 
           return (
             <div key={event.id} className="rounded-[30px] border border-white/10 bg-white/5 p-6 lg:p-8">
@@ -43,13 +44,15 @@ export default function EventsPage() {
                 <div>
                   <h2 className="text-2xl font-black text-white">{event.title}</h2>
                   <p className="mt-3 text-base leading-7 text-slate-200">{event.summary}</p>
-                  <Link
-                    href={`/gallery?event=${encodeURIComponent(event.id)}`}
-                    className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#8feaf0] hover:text-white"
-                  >
-                    Open event album · {galleryPhotoCount} {galleryPhotoCount === 1 ? "photo" : "photos"}
-                    <ArrowRight size={16} />
-                  </Link>
+                  {hasAlbum ? (
+                    <Link
+                      href={`/gallery?event=${encodeURIComponent(event.id)}`}
+                      className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#8feaf0] hover:text-white"
+                    >
+                      Open event album · {galleryPhotoCount} {galleryPhotoCount === 1 ? "photo" : "photos"}
+                      <ArrowRight size={16} />
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             </div>

@@ -19,6 +19,7 @@ type CmsSnapshot = {
 
 type CmsContextValue = CmsSnapshot & {
   saveContent: (content: CmsContent) => Promise<void>;
+  refreshContent: () => Promise<boolean>;
 };
 
 const CmsContentContext = createContext<CmsContextValue | null>(null);
@@ -115,7 +116,7 @@ export function CmsContentProvider({
   }, []);
 
   return (
-    <CmsContentContext.Provider value={{ ...snapshot, saveContent }}>
+    <CmsContentContext.Provider value={{ ...snapshot, saveContent, refreshContent }}>
       {snapshot.storageError && snapshot.loaded ? (
         <p role="status" className="border-b border-amber-300/20 bg-amber-200/10 px-4 py-2 text-center text-xs text-amber-100">
           {snapshot.storageError}
