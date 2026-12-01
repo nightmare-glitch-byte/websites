@@ -27,8 +27,9 @@ export default function EventsPage() {
 
       <section className="space-y-6">
         {content.events.map((event) => {
-          const hasAlbum = Boolean(event.galleryFolder?.trim());
-          const galleryPhotoCount = hasAlbum ? getEventGalleryItems(event, content.events, content.galleryItems)
+          const eventGalleryItems = getEventGalleryItems(event, content.events, content.galleryItems);
+          const hasAlbum = Boolean(event.galleryFolder?.trim() || eventGalleryItems.length);
+          const galleryPhotoCount = hasAlbum ? eventGalleryItems
             .filter((item) => Boolean(item.image))
             .length : 0;
 

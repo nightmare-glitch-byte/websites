@@ -32,11 +32,12 @@ export function GalleryGrid() {
   );
   const openAlbumId = manualAlbumSelection ? expandedAlbumId : requestedEventId ?? "";
   const albums = useMemo(
-    () => content.events.filter((event) => Boolean(event.galleryFolder?.trim())).map((event) => {
+    () => content.events.flatMap((event) => {
       const photos = getEventGalleryItems(event, content.events, content.galleryItems)
         .filter((item) => Boolean(item.image));
+      if (!event.galleryFolder?.trim() && photos.length === 0) return [];
       const cover = photos.find((photo) => photo.image === event.galleryCoverImage) ?? photos[0] ?? null;
-      return { event, photos, cover };
+      return [{ event, photos, cover }];
     }),
     [content.events, content.galleryItems],
   );

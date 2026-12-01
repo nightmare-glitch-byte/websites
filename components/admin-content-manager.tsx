@@ -797,9 +797,11 @@ export function AdminContentManager() {
   };
 
   const selectedEvent = content.events.find((event) => event.id === selectedEventId);
-  const selectedEventPhotos = selectedEvent
-    ? getEventGalleryItems(selectedEvent, content.events, content.galleryItems).filter((item) => Boolean(item.image))
+  const selectedAlbumItems = selectedEvent
+    ? getEventGalleryItems(selectedEvent, content.events, content.galleryItems)
     : [];
+  const selectedEventPhotos = selectedAlbumItems.filter((item) => Boolean(item.image));
+  const selectedEventHasAlbum = Boolean(selectedEvent?.galleryFolder?.trim() || selectedAlbumItems.length);
 
   const saveAlbumCover = async (image: string) => {
     if (!selectedEvent) return;
@@ -823,7 +825,7 @@ export function AdminContentManager() {
   };
 
   const createEventAlbum = async () => {
-    if (!selectedEvent || selectedEvent.galleryFolder?.trim()) return;
+    if (!selectedEvent || selectedEventHasAlbum) return;
     setCoverSaving(true);
     setUploadError("");
     setUploadMessage("");
@@ -837,9 +839,8 @@ export function AdminContentManager() {
   };
 
   const deleteEventAlbum = async () => {
-    if (!selectedEvent?.galleryFolder?.trim()) return;
-    const photoCount = getEventGalleryItems(selectedEvent, content.events, content.galleryItems)
-      .filter((item) => Boolean(item.image)).length;
+    if (!selectedEvent || !selectedEventHasAlbum) return;
+    const photoCount = selectedEventPhotos.length;
     const photoLabel = photoCount === 1 ? "1 image" : `${photoCount} images`;
     if (!window.confirm(
       `Delete the album for “${selectedEvent.title}” and remove its ${photoLabel} from storage? The event will remain.`,
@@ -1072,7 +1073,7 @@ export function AdminContentManager() {
               </div>
             </div>
             <p className="mt-3 text-xs text-slate-400">PNG, JPEG, WebP, or GIF · up to 50 MB selected · files over 10 MB compress to 5 MB · large GIFs must be under 10 MB</p>
-            {selectedEvent && !selectedEvent.galleryFolder?.trim() ? (
+            {selectedEvent && !selectedEventHasAlbum ? (
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
                 <div>
                   <h4 className="font-semibold text-white">No album yet</h4>
@@ -1088,7 +1089,7 @@ export function AdminContentManager() {
                 </button>
               </div>
             ) : null}
-            {selectedEvent?.galleryFolder?.trim() ? (
+            {selectedEvent && selectedEventHasAlbum ? (
               <div className="mt-6 border-t border-white/10 pt-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>

@@ -33,13 +33,13 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         return "missing" as const;
       }
       const folder = event.galleryFolder?.trim();
-      if (!folder) {
+      const albumItems = getEventGalleryItems(event, content.events, content.galleryItems);
+      if (!folder && albumItems.length === 0) {
         await database.query("ROLLBACK");
         transactionOpen = false;
         return "no-album" as const;
       }
 
-      const albumItems = getEventGalleryItems(event, content.events, content.galleryItems);
       const albumItemSet = new Set(albumItems);
       const galleryItems = content.galleryItems.filter((item) => !albumItemSet.has(item));
       const events = content.events.map((item) => {
@@ -49,12 +49,13 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         delete eventWithoutAlbum.galleryCoverImage;
         return eventWithoutAlbum;
       });
-      const folderKey = folder.toLowerCase();
-      const galleryCategories = content.galleryCategories.filter((category) => {
-        if (category.toLowerCase() !== folderKey) return true;
-        return galleryItems.some((item) => item.category.trim().toLowerCase() === folderKey) ||
-          events.some((item) => item.galleryFolder?.trim().toLowerCase() === folderKey);
-      });
+      const galleryCategories = folder
+        ? content.galleryCategories.filter((category) => {
+            if (category.toLowerCase() !== folder.toLowerCase()) return true;
+            return galleryItems.some((item) => item.category.trim().toLowerCase() === folder.toLowerCase()) ||
+              events.some((item) => item.galleryFolder?.trim().toLowerCase() === folder.toLowerCase());
+          })
+        : content.galleryCategories;
       const nextContent: CmsContent = { ...content, galleryItems, events, galleryCategories };
 
       const remainingImages = [
