@@ -9,6 +9,7 @@ import { getTeamMemberName, getTeamMemberPosition } from "@/lib/cms-content";
 export default function TeamPage() {
   const { content, loaded, storageError } = useCmsContent();
   const [selectedTeamId, setSelectedTeamId] = useState("current");
+  const [founderBioExpanded, setFounderBioExpanded] = useState(false);
   const currentYear = content.teamYear || "2025-26";
   const archives = [...(content.teamArchives ?? [])].reverse();
   const selectedArchive = archives.find((archive) => archive.id === selectedTeamId);
@@ -37,13 +38,13 @@ export default function TeamPage() {
       </section>
 
       {content.founder?.name?.trim() ? (
-        <section className="mb-12 grid gap-8 rounded-[32px] border border-white/10 bg-[#091b2a] p-6 sm:p-9 lg:grid-cols-[240px_1fr] lg:items-center">
-          <div className="relative mx-auto flex h-56 w-56 items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950 lg:mx-0">
+        <section className="mb-12 grid gap-8 rounded-[32px] border border-white/10 bg-[#091b2a] p-6 sm:p-9 lg:grid-cols-[272px_1fr] lg:items-center">
+          <div className="relative mx-auto flex h-64 w-64 items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950 lg:mx-0">
             {content.founder.image ? (
               <Image
                 unoptimized
                 fill
-                sizes="224px"
+                sizes="256px"
                 src={content.founder.image}
                 alt={content.founder.name}
                 className="object-cover"
@@ -62,7 +63,23 @@ export default function TeamPage() {
               <p className="mt-2 text-sm text-slate-400">Founded AURA in {content.founder.year}</p>
             ) : null}
             {content.founder.detail ? (
-              <p className="mt-5 max-w-3xl leading-7 text-slate-300">{content.founder.detail}</p>
+              <div className="mt-5 max-w-3xl">
+                <p
+                  id="founder-biography"
+                  className={`leading-7 text-slate-300 ${founderBioExpanded ? "" : "line-clamp-3"}`}
+                >
+                  {content.founder.detail}
+                </p>
+                <button
+                  type="button"
+                  aria-expanded={founderBioExpanded}
+                  aria-controls="founder-biography"
+                  onClick={() => setFounderBioExpanded((expanded) => !expanded)}
+                  className="mt-2 text-sm font-semibold text-[#8feaf0] hover:text-white"
+                >
+                  {founderBioExpanded ? "Show less" : "Read full biography"}
+                </button>
+              </div>
             ) : null}
           </div>
         </section>
@@ -115,12 +132,12 @@ export default function TeamPage() {
           const name = getTeamMemberName(member);
           return (
             <article key={member.id} className="rounded-[28px] border border-white/10 bg-white/5 p-6">
-              <div className="relative mb-5 flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
+              <div className="relative mb-5 flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
                 {member.image ? (
                   <Image
                     unoptimized
                     fill
-                    sizes="112px"
+                    sizes="224px"
                     src={member.image}
                     alt={name ? `${name}, ${position}` : position}
                     className="object-cover"
