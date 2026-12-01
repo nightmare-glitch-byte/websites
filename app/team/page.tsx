@@ -132,7 +132,9 @@ export default function TeamPage() {
           const name = getTeamMemberName(member);
           return (
             <article key={member.id} className="rounded-[28px] border border-white/10 bg-white/5 p-6">
-              <div className="relative mb-5 flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#ffb347] to-[#2ec5c4] text-slate-950">
+              <div className={`relative mb-5 flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl text-slate-950 ${
+                member.image ? "bg-slate-900" : "bg-gradient-to-br from-[#ffb347] to-[#2ec5c4]"
+              }`}>
                 {member.image ? (
                   <Image
                     unoptimized
@@ -140,7 +142,7 @@ export default function TeamPage() {
                     sizes="224px"
                     src={member.image}
                     alt={name ? `${name}, ${position}` : position}
-                    className="object-cover"
+                    className="object-contain"
                   />
                 ) : (
                   <Users size={28} />
