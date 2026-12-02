@@ -13,9 +13,9 @@ The AURA site is built with Next.js. Its admin editor, approved-member login, Po
 
 Open `http://localhost:3000/login` for member sign-in or `/admin/login` for administrator sign-in. Create the first administrator with `npm run admin:create`. Local development allows member registration; accounts remain pending until an administrator approves them.
 
-In the admin dashboard, follow **1. Add event** and **2. Add photos**. When creating an event, choose whether to create its public album immediately; albums can also be added or deleted later without deleting the event. In Step 2, select an event and choose one or more files; choosing photos creates the album if needed, and each upload publishes immediately. In the current source, static images up to 50 MiB are optimized in the browser to at most 1920 pixels on the longest edge and a 1.5 MiB target. The optimized image replaces the source. GIF animation is preserved; GIFs over 10 MiB are rejected.
+In the admin dashboard, follow **1. Add event** and **2. Add photos**. Event entries are shown newest-first when their dates are recognizable; administrators can upload an event poster in the event editor. When creating an event, choose whether to create its public album immediately; albums can also be added or deleted later without deleting the event. In Step 2, select an event and choose one or more files; choosing photos creates the album if needed, and each upload publishes immediately. In the current source, static images up to 50 MiB are optimized in the browser to at most 1920 pixels on the longest edge and a 1.5 MiB target. The optimized image replaces the source. GIF animation is preserved; GIFs over 10 MiB are rejected.
 
-The Team panel lets administrators update the current team year, archive the current roster when starting a new team, and add or edit previous team years and their members. Founder profile details are editable and displayed on the public Team page. Contact details are available at `/contact` and in the site-wide footer.
+The **AURATHON editions** panel lets administrators add editions with event details, sponsors and logos, and winners with team photos. The edition with the latest year is featured on the public AURATHON page; previous editions are available in a collapsed archive with their details. The Team panel lets administrators update the current team year, archive the current roster when starting a new team, and add or edit previous team years and their members. Founder profile details are editable and displayed on the public Team page. Contact details are available at `/contact` and in the site-wide footer.
 
 The production site is hosted at https://aura.devstackhq.workers.dev using Cloudflare Workers, Hyperdrive, and R2. `wrangler.jsonc` contains the Worker, Hyperdrive and cache-bucket bindings, and non-secret media settings. Keep R2 access keys and `AUTH_RATE_LIMIT_SECRET` in Worker secrets, never in source control. The `aura-media` bucket is separate from the `aura-next-cache` bucket.
 
@@ -39,7 +39,9 @@ The latest local source adds optional event albums, independent album creation/d
 
 Team administration now supports direct current-year edits, manual creation and year editing of previous teams, and editing archived members. Admins can manage a founder profile (name, title/role, photo, biography, and founding year), which appears on the public Team page with an expandable biography. Roster images use contain-fit to avoid cropping portraits. Contact details were added to the site footer and a new Contact page, linked in the main navigation.
 
-Local validation passed: ESLint, TypeScript checks, and `next build`. These changes are local source only; deployment and hosted verification of album deletion/R2 cleanup, archive editing, founder profile updates, and contact links are still outstanding.
+The Events page now sorts dated events newest-first, highlights AURATHON as the flagship, and displays admin-uploaded event posters. AURATHON editions are presented with the latest year featured and older editions collapsed into an archive; administrators can manage sponsor logos and winner photos, and the page includes a sponsor partnership call to action. Existing text-only sponsor and winner content remains supported.
+
+Local validation passed: ESLint, TypeScript checks, and `next build`. These changes are local source only; deployment and hosted verification of event poster uploads, AURATHON sponsor/winner image uploads, album deletion/R2 cleanup, archive editing, founder profile updates, and contact links are still outstanding.
 
 ### Phase 1: CMS and media reliability (1 December 2026)
 
@@ -64,7 +66,7 @@ The static-page, native R2 streaming, and updated image-optimization changes abo
 
 ## Future scope
 
-1. Review and deploy the latest local source changes with the `MEDIA_BUCKET` binding attached to `aura-media`; then verify optional album creation/deletion and selective R2 cleanup, CMS persistence, image retrieval on mobile, and Worker CPU outcomes on the Free plan.
+1. Review and deploy the latest local source changes with the `MEDIA_BUCKET` binding attached to `aura-media`; then verify event posters, AURATHON edition archives and sponsor/winner images, optional album creation/deletion and selective R2 cleanup, CMS persistence, image retrieval on mobile, and Worker CPU outcomes on the Free plan.
 2. Establish and test PostgreSQL and R2 backup/restore procedures; verify the production bindings, secret names, bucket privacy, and CORS; add monitoring and a deployment rollback checklist.
 3. Add focused automated tests for CMS validation, manual and automatic team archive workflows, founder media references, media deletion protection, and authenticated admin workflows; continue accessibility and responsive-layout checks.
 4. Consider future publishing drafts/scheduling, richer image derivatives and orphan cleanup, and expanded member or department dashboards after the core hosted workflows are verified.

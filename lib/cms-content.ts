@@ -1,4 +1,6 @@
 export type CmsRecord = Record<string, string> & { id: string };
+export type AurathonSponsor = { name: string; logo: string };
+export type AurathonWinner = { placement: string; team: string; image: string };
 
 export type CmsContent = {
   galleryCategories: string[];
@@ -70,6 +72,79 @@ export function sortEventsNewestFirst(events: CmsRecord[]) {
 export function normalizeTeamMember(member: CmsRecord): CmsRecord {
   if (member.position?.trim()) return member;
   return { ...member, name: "", position: member.name?.trim() || "" };
+}
+
+function parseAurathonDetails<T>(
+  value: string | undefined,
+  isRecord: (item: unknown) => item is T,
+) {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.every(isRecord) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getAurathonSponsors(edition: CmsRecord): AurathonSponsor[] {
+  const details = parseAurathonDetails(
+    edition.sponsorDetails,
+    (item): item is AurathonSponsor =>
+      Boolean(
+        item &&
+          typeof item === "object" &&
+          "name" in item &&
+          typeof item.name === "string" &&
+          "logo" in item &&
+          typeof item.logo === "string",
+      ),
+  );
+  if (details) return details.filter((sponsor) => sponsor.name.trim() || sponsor.logo);
+  return (edition.sponsors ?? "")
+    .split("\n")
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .map((name) => ({ name, logo: "" }));
+}
+
+export function getAurathonWinners(edition: CmsRecord): AurathonWinner[] {
+  const details = parseAurathonDetails(
+    edition.winnerDetails,
+    (item): item is AurathonWinner =>
+      Boolean(
+        item &&
+          typeof item === "object" &&
+          "placement" in item &&
+          typeof item.placement === "string" &&
+          "team" in item &&
+          typeof item.team === "string" &&
+          "image" in item &&
+          typeof item.image === "string",
+      ),
+  );
+  if (details) return details.filter((winner) => winner.placement.trim() || winner.team.trim() || winner.image);
+  return (edition.winners ?? "")
+    .split("\n")
+    .map((line) => {
+      const separator = line.indexOf("|");
+      return separator < 0
+        ? { placement: "", team: line.trim(), image: "" }
+        : {
+            placement: line.slice(0, separator).trim(),
+            team: line.slice(separator + 1).trim(),
+            image: "",
+          };
+    })
+    .filter((winner) => winner.placement || winner.team);
+}
+
+export function getAurathonEditionMediaPaths(edition: CmsRecord) {
+  return [
+    edition.image ?? "",
+    ...getAurathonSponsors(edition).map((sponsor) => sponsor.logo),
+    ...getAurathonWinners(edition).map((winner) => winner.image),
+  ].filter(Boolean);
 }
 
 function photoMetaMatchesEvent(photo: CmsRecord, event: CmsRecord) {

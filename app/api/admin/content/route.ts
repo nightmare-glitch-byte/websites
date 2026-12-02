@@ -1,6 +1,6 @@
 import { writeCmsContent } from "@/lib/database";
 import { errorResponse, hasSameOrigin, requireUser, validateCmsPayload } from "@/lib/http";
-import { getEventGalleryItems, isCmsContent } from "@/lib/cms-content";
+import { getAurathonEditionMediaPaths, getEventGalleryItems, isCmsContent } from "@/lib/cms-content";
 
 export async function PUT(request: Request) {
   if (!hasSameOrigin(request)) return errorResponse("Request origin is not allowed.", 403);
@@ -30,13 +30,13 @@ export async function PUT(request: Request) {
   if (
     [
       ...content.galleryItems,
-      ...content.aurathonEditions,
       ...content.team,
       ...(content.teamArchiveMembers ?? []),
       ...(content.founder ? [content.founder] : []),
     ].some(
       (item) => !validImagePath(item.image),
-    )
+    ) ||
+    content.aurathonEditions.some((edition) => getAurathonEditionMediaPaths(edition).some((image) => !validImagePath(image)))
   ) {
     return errorResponse("Upload images using the admin editor before saving them.", 400);
   }

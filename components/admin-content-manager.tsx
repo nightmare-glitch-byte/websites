@@ -4,8 +4,12 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import Image from "next/image";
 import {
+  getAurathonSponsors,
+  getAurathonWinners,
   getEventGalleryItems,
   normalizeTeamMember,
+  type AurathonSponsor,
+  type AurathonWinner,
   type CmsRecord,
 } from "@/lib/cms-content";
 import { useCmsContent } from "@/components/use-cms-content";
@@ -46,8 +50,6 @@ const collectionFields: Record<EditorCollectionKey, EditorField[]> = {
     { key: "description", label: "Edition details", multiline: true, required: true },
     { key: "stats", label: "Statistics (value | label, one per line)", multiline: true },
     { key: "tracks", label: "Tracks (one per line)", multiline: true },
-    { key: "sponsors", label: "Sponsors (one per line)", multiline: true },
-    { key: "winners", label: "Winners (placement | team, one per line)", multiline: true },
     { key: "faqs", label: "FAQs (question | answer, one per line)", multiline: true },
     { key: "history", label: "Edition history", multiline: true },
     { key: "image", label: "Uploaded image path" },
@@ -297,8 +299,8 @@ function CollectionEditor({
   const [editingId, setEditingId] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [detachedImage, setDetachedImage] = useState("");
-  const [detachedImageReady, setDetachedImageReady] = useState(false);
+  const [detachedImages, setDetachedImages] = useState<string[]>([]);
+  const [detachedImagesReady, setDetachedImagesReady] = useState(false);
   const [createGalleryAlbum, setCreateGalleryAlbum] = useState(true);
   const [albumActionBusy, setAlbumActionBusy] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -309,8 +311,8 @@ function CollectionEditor({
     setDraft(makeBlankRecord(fields));
     setEditingId("");
     setMessage("");
-    setDetachedImage("");
-    setDetachedImageReady(false);
+    setDetachedImages([]);
+    setDetachedImagesReady(false);
     setCreateGalleryAlbum(true);
   };
 
@@ -319,18 +321,121 @@ function CollectionEditor({
     setEditingId(record.id);
     onSelectItem?.(record.id);
     setMessage("");
-    setDetachedImage("");
-    setDetachedImageReady(false);
+    setDetachedImages([]);
+    setDetachedImagesReady(false);
     setCreateGalleryAlbum(Boolean(record.galleryFolder?.trim()));
+  };
+
+  const trackDetachedImages = (removed: string[], retained: string[]) => {
+    const retainedSet = new Set(retained);
+    const newlyDetached = removed.filter((image) => image && !retainedSet.has(image) && getMediaId(image));
+    if (newlyDetached.length || retainedSet.size) {
+      setDetachedImages((current) => [
+        ...new Set([...current.filter((image) => !retainedSet.has(image)), ...newlyDetached]),
+      ]);
+      setDetachedImagesReady(false);
+    }
   };
 
   const updateField = (key: string, value: string) => {
     const currentImage = draft[key];
     if ((key === "image" || key === "poster") && currentImage && currentImage !== value && getMediaId(currentImage)) {
-      setDetachedImage(currentImage);
-      setDetachedImageReady(false);
+      trackDetachedImages([currentImage], [
+        value,
+        ...getAurathonSponsors(draft).map((sponsor) => sponsor.logo),
+        ...getAurathonWinners(draft).map((winner) => winner.image),
+      ]);
+    }
+    if ((key === "image" || key === "poster") && value) {
+      setDetachedImages((current) => current.filter((image) => image !== value));
     }
     setDraft((current) => ({ ...current, [key]: value }));
+  };
+
+  const updateSponsors = (sponsors: AurathonSponsor[]) => {
+    trackDetachedImages(
+      getAurathonSponsors(draft).map((sponsor) => sponsor.logo),
+      [
+        ...sponsors.map((sponsor) => sponsor.logo),
+        ...getAurathonWinners(draft).map((winner) => winner.image),
+        draft.image ?? "",
+      ],
+    );
+    setDraft((current) => ({
+      ...current,
+      sponsorDetails: JSON.stringify(sponsors),
+      sponsors: sponsors.map((sponsor) => sponsor.name.trim()).filter(Boolean).join("\n"),
+    }));
+  };
+
+  const updateWinners = (winners: AurathonWinner[]) => {
+    trackDetachedImages(
+      getAurathonWinners(draft).map((winner) => winner.image),
+      [
+        ...winners.map((winner) => winner.image),
+        ...getAurathonSponsors(draft).map((sponsor) => sponsor.logo),
+        draft.image ?? "",
+      ],
+    );
+    setDraft((current) => ({
+      ...current,
+      winnerDetails: JSON.stringify(winners),
+      winners: winners
+        .map((winner) => `${winner.placement.trim()} | ${winner.team.trim()}`.trim())
+        .filter((winner) => winner !== "|")
+        .join("\n"),
+    }));
+  };
+
+  const uploadStructuredImage = async (file: File, onUploaded: (url: string) => void) => {
+    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || file.size > MAX_SOURCE_IMAGE_SIZE_BYTES) {
+      setMessage("Choose a PNG, JPEG, WebP, or GIF image no larger than 50 MB.");
+      return;
+    }
+    setBusy(true);
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      setMessage(file.type === "image/gif"
+        ? "Large GIFs cannot be compressed without losing animation."
+        : "Compressing this image to about 5 MB…");
+    }
+    try {
+      const uploaded = await uploadImage(file);
+      onUploaded(uploaded.url);
+      setMessage("Image uploaded. Save the edition to publish it.");
+    } catch (error) {
+      console.error("Unable to upload AURATHON image.", error);
+      setMessage(error instanceof Error ? error.message : "Could not upload this image.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteDetachedImage = async (image: string) => {
+    const mediaId = getMediaId(image);
+    if (!mediaId || !window.confirm("Permanently delete this unused image from storage?")) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/admin/media/${mediaId}`, { method: "DELETE" });
+      const responseText = await response.text();
+      let body: unknown;
+      try {
+        body = responseText ? JSON.parse(responseText) : null;
+      } catch {
+        throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
+      }
+      if (!response.ok) {
+        const errorMessage = body && typeof body === "object" && "error" in body
+          ? String(body.error)
+          : `Could not delete the image (HTTP ${response.status}).`;
+        throw new Error(errorMessage);
+      }
+      setDetachedImages((current) => current.filter((item) => item !== image));
+      setMessage("Unused image and database record deleted.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not delete the image.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -339,6 +444,16 @@ function CollectionEditor({
     if (missing) {
       setMessage(`${missing.label} is required.`);
       return;
+    }
+    if (collection === "aurathonEditions") {
+      if (getAurathonSponsors(draft).some((sponsor) => !sponsor.name.trim())) {
+        setMessage("Every sponsor needs a name.");
+        return;
+      }
+      if (getAurathonWinners(draft).some((winner) => !winner.placement.trim() || !winner.team.trim())) {
+        setMessage("Every winner needs a placement and team name.");
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -351,9 +466,11 @@ function CollectionEditor({
       }
       setMessage("Changes saved to the database and published on the site.");
       setEditingId(editingId);
-      if (detachedImage) setDetachedImageReady(true);
+      if (detachedImages.length) setDetachedImagesReady(true);
       if (!editingId) {
         setDraft(makeBlankRecord(fields));
+        setDetachedImages([]);
+        setDetachedImagesReady(false);
         setCreateGalleryAlbum(true);
       }
     } catch (error) {
@@ -513,47 +630,172 @@ function CollectionEditor({
                     {field.key === "poster" ? "Remove poster from this event" : "Remove image from this item"}
                   </button>
                 ) : null}
-                {detachedImageReady && detachedImage && draft[field.key] !== detachedImage ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      const mediaId = getMediaId(detachedImage);
-                      if (!mediaId || !window.confirm("Permanently delete this unused image from storage?")) return;
-                      setBusy(true);
-                      try {
-                        const response = await fetch(`/api/admin/media/${mediaId}`, { method: "DELETE" });
-                        const responseText = await response.text();
-                        let body: unknown;
-                        try {
-                          body = responseText ? JSON.parse(responseText) : null;
-                        } catch {
-                          throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
-                        }
-                        if (!response.ok) {
-                          const errorMessage = body && typeof body === "object" && "error" in body
-                            ? String(body.error)
-                            : `Could not delete the image (HTTP ${response.status}).`;
-                          throw new Error(errorMessage);
-                        }
-                        setDetachedImage("");
-                        setDetachedImageReady(false);
-                        setMessage("Unused image and database record deleted.");
-                      } catch (error) {
-                        setMessage(error instanceof Error ? error.message : "Could not delete the image.");
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="rounded-full border border-red-300/20 px-3 py-2 text-xs text-red-200 hover:border-red-300/50 disabled:opacity-50"
-                  >
-                    Delete removed image from storage
-                  </button>
-                ) : null}
               </div>
             ) : null}
           </div>
         ))}
+        {detachedImagesReady && detachedImages.length ? (
+          <div className="rounded-xl border border-red-300/20 bg-red-300/[0.04] p-4">
+            <div className="text-sm font-semibold text-red-100">Unused uploaded images</div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {detachedImages.map((image, index) => (
+                <button
+                  key={image}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => deleteDetachedImage(image)}
+                  className="rounded-full border border-red-300/20 px-3 py-2 text-xs text-red-200 hover:border-red-300/50 disabled:opacity-50"
+                >
+                  Delete removed image {index + 1}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {collection === "aurathonEditions" ? (
+          <div className="space-y-6 rounded-2xl border border-[#ffb347]/20 bg-[#ffb347]/[0.04] p-4 sm:p-5">
+            <p className="text-sm text-slate-300">
+              The edition with the latest year is featured at the top of the public page. Older editions stay in the collapsible archive.
+            </p>
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-bold text-white">Sponsors</h4>
+                  <p className="mt-1 text-xs text-slate-400">Add each partner’s name and logo.</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => updateSponsors([...getAurathonSponsors(draft), { name: "", logo: "" }])}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  <Plus size={14} /> Add sponsor
+                </button>
+              </div>
+              <div className="mt-4 space-y-3">
+                {getAurathonSponsors(draft).map((sponsor, index) => (
+                  <div key={`sponsor-${index}`} className="grid gap-3 rounded-xl border border-white/10 bg-slate-950/40 p-3 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                    <input
+                      type="text"
+                      value={sponsor.name}
+                      placeholder="Sponsor name"
+                      aria-label={`Sponsor ${index + 1} name`}
+                      disabled={busy}
+                      onChange={(event) => updateSponsors(getAurathonSponsors(draft).map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))}
+                      className="w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-sm text-white"
+                    />
+                    {sponsor.logo ? (
+                      <Image unoptimized src={sponsor.logo} alt={`${sponsor.name || "Sponsor"} logo preview`} width={96} height={64} className="max-h-16 w-24 rounded-lg bg-white object-contain p-2" />
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-white hover:border-white/30">
+                        {sponsor.logo ? "Replace logo" : "Upload logo"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          aria-label={`Upload logo for ${sponsor.name || `sponsor ${index + 1}`}`}
+                          disabled={busy}
+                          className="sr-only"
+                          onChange={async (event) => {
+                            const input = event.currentTarget;
+                            const file = input.files?.[0];
+                            if (!file) return;
+                            await uploadStructuredImage(file, (logo) =>
+                              updateSponsors(getAurathonSponsors(draft).map((item, itemIndex) => itemIndex === index ? { ...item, logo } : item)),
+                            );
+                            input.value = "";
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Remove sponsor ${sponsor.name || index + 1}`}
+                        onClick={() => updateSponsors(getAurathonSponsors(draft).filter((_, itemIndex) => itemIndex !== index))}
+                        className="rounded-full border border-red-300/20 p-2 text-red-200 disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="border-t border-white/10 pt-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-bold text-white">Winners</h4>
+                  <p className="mt-1 text-xs text-slate-400">Add a placement, team name, and optional team photo.</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => updateWinners([...getAurathonWinners(draft), { placement: "", team: "", image: "" }])}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  <Plus size={14} /> Add winner
+                </button>
+              </div>
+              <div className="mt-4 space-y-3">
+                {getAurathonWinners(draft).map((winner, index) => (
+                  <div key={`winner-${index}`} className="grid gap-3 rounded-xl border border-white/10 bg-slate-950/40 p-3 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={winner.placement}
+                      placeholder="Placement (e.g. 1st place)"
+                      aria-label={`Winner ${index + 1} placement`}
+                      disabled={busy}
+                      onChange={(event) => updateWinners(getAurathonWinners(draft).map((item, itemIndex) => itemIndex === index ? { ...item, placement: event.target.value } : item))}
+                      className="w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-sm text-white"
+                    />
+                    <input
+                      type="text"
+                      value={winner.team}
+                      placeholder="Team name"
+                      aria-label={`Winner ${index + 1} team name`}
+                      disabled={busy}
+                      onChange={(event) => updateWinners(getAurathonWinners(draft).map((item, itemIndex) => itemIndex === index ? { ...item, team: event.target.value } : item))}
+                      className="w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 text-sm text-white"
+                    />
+                    <div className="flex items-center gap-3 sm:col-span-2">
+                      {winner.image ? (
+                        <Image unoptimized src={winner.image} alt={`${winner.team || "Winner"} photo preview`} width={96} height={72} className="max-h-20 w-24 rounded-lg object-cover" />
+                      ) : null}
+                      <label className="cursor-pointer rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-white hover:border-white/30">
+                        {winner.image ? "Replace photo" : "Upload team photo"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          aria-label={`Upload photo for ${winner.team || `winner ${index + 1}`}`}
+                          disabled={busy}
+                          className="sr-only"
+                          onChange={async (event) => {
+                            const input = event.currentTarget;
+                            const file = input.files?.[0];
+                            if (!file) return;
+                            await uploadStructuredImage(file, (image) =>
+                              updateWinners(getAurathonWinners(draft).map((item, itemIndex) => itemIndex === index ? { ...item, image } : item)),
+                            );
+                            input.value = "";
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Remove winner ${winner.team || index + 1}`}
+                        onClick={() => updateWinners(getAurathonWinners(draft).filter((_, itemIndex) => itemIndex !== index))}
+                        className="ml-auto rounded-full border border-red-300/20 p-2 text-red-200 disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : null}
         {collection === "events" && !editingId ? (
           <label className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-200">
             <input

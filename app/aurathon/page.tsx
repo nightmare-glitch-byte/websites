@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, CalendarDays, CheckCircle2, Trophy, Users } from "lucide-react";
 import { CmsContentMessage, useCmsContent } from "@/components/use-cms-content";
+import { getAurathonSponsors, getAurathonWinners, type CmsRecord } from "@/lib/cms-content";
 
 function lines(value: string) {
   return value.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -14,6 +15,79 @@ function pair(value: string) {
   return separator < 0
     ? [value.trim(), ""]
     : [value.slice(0, separator).trim(), value.slice(separator + 1).trim()];
+}
+
+function SponsorShowcase({ edition, compact = false }: { edition: CmsRecord; compact?: boolean }) {
+  const sponsors = getAurathonSponsors(edition);
+  return (
+    <section className={`rounded-[30px] border border-[#ffb347]/20 bg-gradient-to-br from-[#ffb347]/[0.08] via-white/[0.04] to-[#0b1c2b] ${compact ? "p-6" : "p-8 sm:p-10"}`}>
+      <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Our partners · {edition.year}</div>
+      <h2 className={`mt-3 font-black text-white ${compact ? "text-2xl" : "text-3xl sm:text-4xl"}`}>
+        {compact ? "Sponsors" : "Back the next generation of builders."}
+      </h2>
+      {!compact ? (
+        <p className="mt-3 max-w-2xl leading-7 text-slate-300">
+          AURATHON connects forward-thinking organizations with ambitious student innovators. Partner with us to support ideas with real-world potential.
+        </p>
+      ) : null}
+      {sponsors.length ? (
+        <div className={`mt-7 grid gap-4 ${compact ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"}`}>
+          {sponsors.map((sponsor, index) => (
+            <div key={`${sponsor.name}-${index}`} className="rounded-2xl border border-white/10 bg-slate-950/40 p-3 text-center">
+              <div className="relative flex aspect-[3/2] items-center justify-center overflow-hidden rounded-xl bg-white p-3">
+                {sponsor.logo ? (
+                  <Image unoptimized fill sizes="(max-width: 640px) 45vw, 18vw" src={sponsor.logo} alt={`${sponsor.name} logo`} className="object-contain p-3" />
+                ) : (
+                  <span className="text-sm font-bold text-slate-800">{sponsor.name}</span>
+                )}
+              </div>
+              <div className="mt-3 text-sm font-semibold text-white">{sponsor.name}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-6 rounded-2xl border border-dashed border-white/15 p-5 text-sm text-slate-300">
+          Your organization could be featured here as an AURATHON partner.
+        </p>
+      )}
+      {!compact ? (
+        <Link href="/contact" className="mt-7 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ffb347] to-[#f16b54] px-5 py-3 text-sm font-bold text-slate-950">
+          Discuss a partnership <ArrowRight size={16} />
+        </Link>
+      ) : null}
+    </section>
+  );
+}
+
+function WinnersShowcase({ edition, compact = false }: { edition: CmsRecord; compact?: boolean }) {
+  const winners = getAurathonWinners(edition);
+  if (!winners.length) return null;
+
+  return (
+    <section className={`rounded-[30px] border border-white/10 bg-[#091b2a] ${compact ? "p-6" : "p-8 sm:p-10"}`}>
+      <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Winners · {edition.year}</div>
+      <h2 className={`mt-3 font-black text-white ${compact ? "text-2xl" : "text-3xl sm:text-4xl"}`}>
+        {compact ? "Winning teams" : "The teams that turned ideas into impact."}
+      </h2>
+      <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {winners.map((winner, index) => (
+          <article key={`${winner.placement}-${winner.team}-${index}`} className="overflow-hidden rounded-[24px] border border-white/10 bg-white/[0.04]">
+            {winner.image ? (
+              <div className="relative aspect-[4/3] bg-slate-900">
+                <Image unoptimized fill sizes="(max-width: 640px) 90vw, 30vw" src={winner.image} alt={`${winner.team} winner`} className="object-cover" />
+              </div>
+            ) : null}
+            <div className="p-5">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">
+                <Trophy size={15} /> {winner.placement}
+              </div>
+              <h3 className="mt-3 text-xl font-black text-white">{winner.team}</h3>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export default function AurathonPage() {
@@ -54,6 +128,9 @@ export default function AurathonPage() {
             <Link href="/gallery" className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-6 py-3 text-sm font-semibold text-white">
               View media archive
             </Link>
+            <Link href="/contact" className="inline-flex items-center gap-2 rounded-full border border-[#ffb347]/30 bg-[#ffb347]/10 px-6 py-3 text-sm font-semibold text-[#ffdca8]">
+              Sponsor AURATHON <ArrowRight size={16} />
+            </Link>
           </div>
         </div>
 
@@ -82,43 +159,23 @@ export default function AurathonPage() {
 
       {currentEdition ? (
         <>
-          <section className="mb-20 grid gap-6 lg:grid-cols-2">
-            <div className="rounded-[30px] border border-white/10 bg-white/5 p-8">
-              <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Theme & tracks</div>
-              <h2 className="mt-3 text-3xl font-black text-white">Ideas with real technical depth.</h2>
-              <div className="mt-6 flex flex-wrap gap-2">
-                {lines(currentEdition.tracks).map((track) => (
-                  <span key={track} className="rounded-full border border-white/10 bg-slate-950/30 px-3 py-2 text-sm text-slate-200">{track}</span>
-                ))}
-              </div>
-            </div>
-            <div className="rounded-[30px] border border-white/10 bg-white/5 p-8">
-              <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Sponsors</div>
-              <div className="mt-6 flex flex-wrap gap-3">
-                {lines(currentEdition.sponsors).map((sponsor) => (
-                  <span key={sponsor} className="rounded-full border border-[#ffb347]/25 bg-[#ffb347]/10 px-4 py-2 text-sm font-medium text-[#ffdca8]">{sponsor}</span>
-                ))}
-              </div>
+          <section className="mb-8 rounded-[30px] border border-white/10 bg-white/5 p-8">
+            <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Theme & tracks</div>
+            <h2 className="mt-3 text-3xl font-black text-white">Ideas with real technical depth.</h2>
+            <div className="mt-6 flex flex-wrap gap-2">
+              {lines(currentEdition.tracks).map((track) => (
+                <span key={track} className="rounded-full border border-white/10 bg-slate-950/30 px-3 py-2 text-sm text-slate-200">{track}</span>
+              ))}
             </div>
           </section>
 
-          <section className="mb-20 rounded-[32px] border border-white/10 bg-[#091b2a] p-8 sm:p-10">
-            <div className="mb-8">
-              <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Winners · {currentEdition.year}</div>
-              <h2 className="mt-3 text-3xl font-black text-white sm:text-5xl">Historic champions</h2>
-            </div>
-            <div className="grid gap-5 md:grid-cols-3">
-              {lines(currentEdition.winners).map((winner) => {
-                const [placement, team] = pair(winner);
-                return (
-                  <div key={`${placement}-${team}`} className="rounded-[24px] border border-white/10 bg-white/5 p-6 text-center">
-                    <div className="text-xs uppercase tracking-[0.2em] text-[#ffb347]">{placement}</div>
-                    <div className="mt-4 text-2xl font-black text-white">{team}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <div className="mb-8">
+            <SponsorShowcase edition={currentEdition} />
+          </div>
+
+          <div className="mb-20">
+            <WinnersShowcase edition={currentEdition} />
+          </div>
 
           <section className="mb-20">
             <div className="mb-8">
@@ -145,49 +202,49 @@ export default function AurathonPage() {
           <div className="mb-8">
             <div className="text-sm font-semibold uppercase tracking-[0.2em] text-[#ffb347]">Past editions</div>
             <h2 className="mt-3 text-3xl font-black text-white sm:text-5xl">The AURATHON archive.</h2>
+            <p className="mt-3 max-w-2xl text-slate-300">Explore previous editions, their partners, winning teams, and event history.</p>
           </div>
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="space-y-4">
             {editions.slice(1).map((edition) => (
-              <article key={edition.id} className="relative overflow-hidden rounded-[28px] border border-white/10 bg-white/5 p-6">
-                {edition.image ? <Image unoptimized fill sizes="(max-width: 768px) 100vw, 50vw" src={edition.image} alt="" className="object-cover opacity-10" /> : null}
-                <div className="relative">
-                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">{edition.year} edition · archive</div>
-                  <h3 className="mt-3 text-2xl font-black text-white">{edition.title}</h3>
-                  <p className="mt-3 leading-7 text-slate-200">{edition.history || edition.description}</p>
-                  {lines(edition.winners).length ? (
-                    <div className="mt-5 flex flex-wrap gap-2">
-                      {lines(edition.winners).map((winner) => {
-                        const [place, team] = pair(winner);
-                        return <span key={`${place}-${team}`} className="rounded-full border border-white/10 bg-slate-950/40 px-3 py-1.5 text-xs text-slate-200">{place}: {team}</span>;
-                      })}
+              <details key={edition.id} className="group rounded-[28px] border border-white/10 bg-white/[0.04]">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-[28px] p-6 hover:bg-white/[0.03]">
+                  <span>
+                    <span className="block text-xs font-semibold uppercase tracking-[0.18em] text-[#ffb347]">{edition.year} edition · archive</span>
+                    <span className="mt-2 block text-xl font-black text-white sm:text-2xl">{edition.title}</span>
+                    <span className="mt-2 block max-w-3xl text-sm leading-6 text-slate-300">{edition.history || edition.description}</span>
+                  </span>
+                  <span className="shrink-0 rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-[#ffdca8] group-open:hidden">View archive</span>
+                  <span className="hidden shrink-0 rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-[#ffdca8] group-open:inline">Hide details</span>
+                </summary>
+                <div className="space-y-6 border-t border-white/10 p-6">
+                  {edition.image ? (
+                    <div className="relative aspect-[16/5] overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+                      <Image unoptimized fill sizes="(max-width: 768px) 90vw, 80vw" src={edition.image} alt={`${edition.title} artwork`} className="object-cover" />
                     </div>
                   ) : null}
-                  <details className="mt-5 rounded-2xl border border-white/10 bg-slate-950/35 p-4">
-                    <summary className="cursor-pointer text-sm font-semibold text-[#ffdca8]">Explore {edition.year} edition details</summary>
-                    <div className="mt-4 grid gap-5 sm:grid-cols-2">
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">Statistics</h4>
-                        <ul className="mt-2 space-y-1 text-sm text-slate-200">{lines(edition.stats).map((stat) => <li key={stat}>{pair(stat).join(" ")}</li>)}</ul>
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">Tracks</h4>
-                        <ul className="mt-2 space-y-1 text-sm text-slate-200">{lines(edition.tracks).map((track) => <li key={track}>{track}</li>)}</ul>
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">Sponsors</h4>
-                        <ul className="mt-2 space-y-1 text-sm text-slate-200">{lines(edition.sponsors).map((sponsor) => <li key={sponsor}>{sponsor}</li>)}</ul>
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">FAQs</h4>
-                        <ul className="mt-2 space-y-2 text-sm text-slate-200">{lines(edition.faqs).map((faq) => {
-                          const [question, answer] = pair(faq);
-                          return <li key={question}><strong>{question}</strong><br />{answer}</li>;
-                        })}</ul>
-                      </div>
+                  <div className="grid gap-6 lg:grid-cols-2">
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/30 p-5">
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-300">Statistics</h3>
+                      <ul className="mt-3 space-y-2 text-sm text-slate-200">{lines(edition.stats).map((stat) => <li key={stat}>{pair(stat).join(" ")}</li>)}</ul>
                     </div>
-                  </details>
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/30 p-5">
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-300">Tracks</h3>
+                      <ul className="mt-3 space-y-2 text-sm text-slate-200">{lines(edition.tracks).map((track) => <li key={track}>{track}</li>)}</ul>
+                    </div>
+                  </div>
+                  <SponsorShowcase edition={edition} compact />
+                  <WinnersShowcase edition={edition} compact />
+                  {lines(edition.faqs).length ? (
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/30 p-5">
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-300">FAQs</h3>
+                      <ul className="mt-3 space-y-3 text-sm text-slate-200">{lines(edition.faqs).map((faq) => {
+                        const [question, answer] = pair(faq);
+                        return <li key={question}><strong>{question}</strong><br />{answer}</li>;
+                      })}</ul>
+                    </div>
+                  ) : null}
                 </div>
-              </article>
+              </details>
             ))}
           </div>
         </section>

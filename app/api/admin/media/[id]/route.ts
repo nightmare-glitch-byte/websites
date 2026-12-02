@@ -1,5 +1,5 @@
 import { withDatabase } from "@/lib/database";
-import { isCmsContent } from "@/lib/cms-content";
+import { getAurathonEditionMediaPaths, isCmsContent } from "@/lib/cms-content";
 import { errorResponse, hasSameOrigin, requireUser } from "@/lib/http";
 import { getMediaBucket } from "@/lib/media-bucket";
 
@@ -39,7 +39,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         ...(content.founder ? [content.founder] : []),
       ]
         .some((item) => item.image === imagePath) ||
-        content.events.some((event) => event.poster === imagePath);
+        content.events.some((event) => event.poster === imagePath) ||
+        content.aurathonEditions.some((edition) => getAurathonEditionMediaPaths(edition).includes(imagePath));
       if (isReferenced) {
         await database.query("ROLLBACK");
         return "referenced";
