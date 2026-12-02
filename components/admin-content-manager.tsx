@@ -32,6 +32,7 @@ const collectionFields: Record<EditorCollectionKey, EditorField[]> = {
     { key: "date", label: "Date or timing", required: true },
     { key: "location", label: "Location" },
     { key: "summary", label: "Event description", multiline: true, required: true },
+    { key: "poster", label: "Event poster" },
   ],
   departments: [
     { key: "name", label: "Department name", required: true },
@@ -324,8 +325,9 @@ function CollectionEditor({
   };
 
   const updateField = (key: string, value: string) => {
-    if (key === "image" && draft.image && draft.image !== value && getMediaId(draft.image)) {
-      setDetachedImage(draft.image);
+    const currentImage = draft[key];
+    if ((key === "image" || key === "poster") && currentImage && currentImage !== value && getMediaId(currentImage)) {
+      setDetachedImage(currentImage);
       setDetachedImageReady(false);
     }
     setDraft((current) => ({ ...current, [key]: value }));
@@ -404,7 +406,7 @@ function CollectionEditor({
         </div>
         {fields.map((field) => (
           <div key={field.key}>
-            {field.key === "image" ? (
+            {field.key === "image" || field.key === "poster" ? (
               <div>
                 <div className="text-sm font-medium text-slate-300">{field.label}</div>
                 <span className="mt-2 flex flex-wrap items-center gap-3">
@@ -415,13 +417,13 @@ function CollectionEditor({
                   onClick={() => imageInputRef.current?.click()}
                   className="inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-white hover:border-white/30 disabled:opacity-50"
                 >
-                  <ImagePlus size={14} /> Choose image
+                  <ImagePlus size={14} /> {field.key === "poster" ? "Choose poster" : "Choose image"}
                 </button>
                 <input
                   ref={imageInputRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
-                  aria-label="Upload image"
+                  aria-label={field.key === "poster" ? "Upload event poster" : "Upload image"}
                   disabled={busy}
                   className="sr-only"
                   onChange={async (event) => {
@@ -453,6 +455,16 @@ function CollectionEditor({
                   }}
                 />
                 </span>
+                {field.key === "poster" && getMediaId(draft[field.key] ?? "") ? (
+                  <Image
+                    unoptimized
+                    src={draft[field.key]}
+                    alt="Event poster preview"
+                    width={160}
+                    height={220}
+                    className="mt-3 max-h-56 w-auto rounded-xl border border-white/10 object-contain"
+                  />
+                ) : null}
               </div>
             ) : (
               <label className="block text-sm font-medium text-slate-300">
@@ -489,7 +501,7 @@ function CollectionEditor({
                 )}
               </label>
             )}
-            {field.key === "image" ? (
+            {field.key === "image" || field.key === "poster" ? (
               <div className="mt-2 flex flex-wrap gap-2">
                 {getMediaId(draft[field.key] ?? "") ? (
                   <button
@@ -498,7 +510,7 @@ function CollectionEditor({
                     onClick={() => updateField(field.key, "")}
                     className="rounded-full border border-white/10 px-3 py-2 text-xs text-slate-200 hover:border-white/30 disabled:opacity-50"
                   >
-                    Remove image from this item
+                    {field.key === "poster" ? "Remove poster from this event" : "Remove image from this item"}
                   </button>
                 ) : null}
                 {detachedImageReady && detachedImage && draft[field.key] !== detachedImage ? (

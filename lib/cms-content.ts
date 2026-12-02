@@ -22,6 +22,51 @@ export function getTeamMemberName(member: CmsRecord) {
   return member.position?.trim() ? member.name?.trim() || "" : "";
 }
 
+function getEventDateTimestamp(date: string) {
+  const yearMatch = /\b(19|20)\d{2}\b/.exec(date);
+  if (!yearMatch) return null;
+
+  const year = Number(yearMatch[0]);
+  const monthNames = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+  ];
+  const monthNumber = (name: string) =>
+    monthNames.findIndex((month) => month.startsWith(name.toLowerCase()));
+  const dayFirst = /\b(\d{1,2})\s+([a-z]+)\s+(19|20)\d{2}\b/i.exec(date);
+  const monthFirst = /\b([a-z]+)\s+(\d{1,2})(?:,)?\s+(19|20)\d{2}\b/i.exec(date);
+  const monthAndYear = /\b([a-z]+)\s+(19|20)\d{2}\b/i.exec(date);
+
+  if (dayFirst) {
+    const month = monthNumber(dayFirst[2]);
+    if (month >= 0) return Date.UTC(year, month, Number(dayFirst[1]));
+  }
+  if (monthFirst) {
+    const month = monthNumber(monthFirst[1]);
+    if (month >= 0) return Date.UTC(year, month, Number(monthFirst[2]));
+  }
+  if (monthAndYear) {
+    const month = monthNumber(monthAndYear[1]);
+    if (month >= 0) return Date.UTC(year, month);
+  }
+  return Date.UTC(year);
+}
+
+export function sortEventsNewestFirst(events: CmsRecord[]) {
+  return events
+    .map((event, index) => ({
+      event,
+      index,
+      timestamp: getEventDateTimestamp(event.date ?? ""),
+    }))
+    .sort((left, right) => {
+      if (left.timestamp === null) return right.timestamp === null ? left.index - right.index : 1;
+      if (right.timestamp === null) return -1;
+      return right.timestamp - left.timestamp || left.index - right.index;
+    })
+    .map(({ event }) => event);
+}
+
 export function normalizeTeamMember(member: CmsRecord): CmsRecord {
   if (member.position?.trim()) return member;
   return { ...member, name: "", position: member.name?.trim() || "" };

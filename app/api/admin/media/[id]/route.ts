@@ -38,7 +38,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
         ...(content.teamArchiveMembers ?? []),
         ...(content.founder ? [content.founder] : []),
       ]
-        .some((item) => item.image === imagePath);
+        .some((item) => item.image === imagePath) ||
+        content.events.some((event) => event.poster === imagePath);
       if (isReferenced) {
         await database.query("ROLLBACK");
         return "referenced";

@@ -40,6 +40,9 @@ export async function PUT(request: Request) {
   ) {
     return errorResponse("Upload images using the admin editor before saving them.", 400);
   }
+  if (content.events.some((event) => event.poster && !validImagePath(event.poster))) {
+    return errorResponse("Upload event posters using the admin editor before saving them.", 400);
+  }
   if (content.events.some((event) => event.galleryCoverImage && !validImagePath(event.galleryCoverImage))) {
     return errorResponse("Upload the album cover using the admin editor before saving it.", 400);
   }
