@@ -125,13 +125,9 @@ export function GalleryGrid() {
                             fill
                             sizes="(max-width: 768px) 100vw, 33vw"
                             src={photo.image}
-                            alt={photo.title}
+                            alt={`${event.title} photo`}
                             className="object-cover transition duration-500 group-hover:scale-105"
                           />
-                        </div>
-                        <div className="p-4">
-                          <h3 className="font-bold text-white">{photo.title}</h3>
-                          {photo.meta ? <p className="mt-1 text-sm text-slate-400">{photo.meta}</p> : null}
                         </div>
                       </motion.button>
                     ))}
@@ -184,7 +180,7 @@ export function GalleryGrid() {
                   fill
                   sizes="100vw"
                   src={currentItem.image}
-                  alt={currentItem.title}
+                  alt={`${activeAlbum.event.title} photo`}
                   className="rounded-[28px] object-contain"
                 />
               </div>

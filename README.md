@@ -13,7 +13,9 @@ The AURA site is built with Next.js. Its admin editor, approved-member login, Po
 
 Open `http://localhost:3000/login` for member sign-in or `/admin/login` for administrator sign-in. Create the first administrator with `npm run admin:create`. Local development allows member registration; accounts remain pending until an administrator approves them.
 
-In the admin dashboard, follow **1. Add event** and **2. Add photos**. Each event becomes a public gallery album and gets its own folder automatically. In Step 2, select an event and choose one or more files; each photo uploads directly to that album and publishes immediately. In the current source, static images up to 50 MiB are optimized in the browser to at most 1920 pixels on the longest edge and a 1.5 MiB target. The optimized image replaces the source. GIF animation is preserved; GIFs over 10 MiB are rejected.
+In the admin dashboard, follow **1. Add event** and **2. Add photos**. When creating an event, choose whether to create its public album immediately; albums can also be added or deleted later without deleting the event. In Step 2, select an event and choose one or more files; choosing photos creates the album if needed, and each upload publishes immediately. In the current source, static images up to 50 MiB are optimized in the browser to at most 1920 pixels on the longest edge and a 1.5 MiB target. The optimized image replaces the source. GIF animation is preserved; GIFs over 10 MiB are rejected.
+
+The Team panel lets administrators update the current team year, archive the current roster when starting a new team, and add or edit previous team years and their members. Founder profile details are editable and displayed on the public Team page. Contact details are available at `/contact` and in the site-wide footer.
 
 The production site is hosted at https://aura.devstackhq.workers.dev using Cloudflare Workers, Hyperdrive, and R2. `wrangler.jsonc` contains the Worker, Hyperdrive and cache-bucket bindings, and non-secret media settings. Keep R2 access keys and `AUTH_RATE_LIMIT_SECRET` in Worker secrets, never in source control. The `aura-media` bucket is separate from the `aura-next-cache` bucket.
 
@@ -21,7 +23,7 @@ The app does not require Cloudflare Access or paid Zero Trust seats. Admin/membe
 
 Production member registration is disabled by default in the current source. Prior checks confirmed the closed-registration pages and an HTTP 403 from the registration API; this has not been rechecked after the owner's latest redeployment. To intentionally reopen registration, set the Worker variable `PUBLIC_REGISTRATION_ENABLED=true`.
 
-The owner reports redeploying the production Worker and confirming admin login. The upload/mobile fixes described in Project progress are newer local source changes and are not yet deployed.
+The owner reports redeploying the production Worker and confirming admin login. Newer local changes described in Project progress have not been deployed or verified against the hosted Worker.
 
 In Workers Builds, use `npm run build:worker` (not `npm run build`) as the build command, then `npx wrangler deploy` as the deploy command. The GET-only hosted check is `npm run smoke:hosted -- https://aura.devstackhq.workers.dev`; it verifies public routes and the CMS read, not authenticated uploads or admin actions. Follow [LOCAL-SETUP.md](./LOCAL-SETUP.md) before deploying. Do not commit provider credentials.
 
@@ -30,6 +32,14 @@ To bring forward existing local SQLite accounts, site content, and uploaded imag
 Authentication endpoints use PostgreSQL-backed rate limits. For any deployment behind a proxy, see [LOCAL-SETUP.md](./LOCAL-SETUP.md) for trusted client-IP forwarding, HTTPS, and private storage requirements.
 
 ## Project progress
+
+### Latest local changes (2 December 2026)
+
+The latest local source adds optional event albums, independent album creation/deletion, and album-photo cleanup that removes only images belonging to the selected album and not referenced elsewhere. Legacy photos can still be associated with an event through their metadata, including when a folder label differs from the event title. CMS refresh requests are coalesced during focus/visibility changes to avoid redundant reads; album deletion explicitly refreshes content afterward.
+
+Team administration now supports direct current-year edits, manual creation and year editing of previous teams, and editing archived members. Admins can manage a founder profile (name, title/role, photo, biography, and founding year), which appears on the public Team page with an expandable biography. Roster images use contain-fit to avoid cropping portraits. Contact details were added to the site footer and a new Contact page, linked in the main navigation.
+
+Local validation passed: ESLint, TypeScript checks, and `next build`. These changes are local source only; deployment and hosted verification of album deletion/R2 cleanup, archive editing, founder profile updates, and contact links are still outstanding.
 
 ### Phase 1: CMS and media reliability (1 December 2026)
 
@@ -43,19 +53,20 @@ Local validation passed: `npm run lint`, `npx tsc --noEmit`, and `npm run build`
 
 The current source includes:
 
-- Admin-managed event albums with automatic event folders, multiple-photo uploads, selectable album covers, and direct navigation from event listings.
+- Optional admin-managed event albums with multiple-photo uploads, selectable album covers, direct navigation from event listings, and the ability to add/delete an album without deleting its event.
 - Browser-side image optimization for static supported images, targeting at most 1.5 MiB and 1920 pixels on the longest edge. Source images over 50 MiB and animated GIFs over 10 MiB are not accepted.
 - A team editor with separate person name, position/title, team or department, bio, and photo fields.
-- Year-based team handovers: the current team starts as **AURA Team 2025-26**; creating a new team archives the roster and its photos before opening an empty roster. The public Team page defaults to the current roster and provides tabs for archived teams.
+- Year-based team handovers: administrators can update the current year, archive the roster when starting a new team, or manually add/edit previous years and their members. The public Team page defaults to the current roster and provides tabs for archived teams.
+- An administrator-managed founder profile displayed on the Team page, and public Contact details in the footer and at `/contact`.
 - Backward-compatible handling of existing team entries. Their former `name` values continue to display as positions until an administrator enters the members' names.
 
 The static-page, native R2 streaming, and updated image-optimization changes above are local source changes and are **not yet deployed**. The deployed Worker is the owner-reported redeployment; its admin login works, but the upload and mobile gallery issues remain. Complete hosted verification after deploying the local changes, including a full upload batch, image retrieval on mobile, CMS persistence, and backup restoration.
 
 ## Future scope
 
-1. Review and deploy the local static-page/R2-streaming changes with the `MEDIA_BUCKET` binding attached to `aura-media`; then verify a full album upload, CMS persistence, image retrieval on mobile, and media deletion. Recheck Worker CPU outcomes on the Free plan.
+1. Review and deploy the latest local source changes with the `MEDIA_BUCKET` binding attached to `aura-media`; then verify optional album creation/deletion and selective R2 cleanup, CMS persistence, image retrieval on mobile, and Worker CPU outcomes on the Free plan.
 2. Establish and test PostgreSQL and R2 backup/restore procedures; verify the production bindings, secret names, bucket privacy, and CORS; add monitoring and a deployment rollback checklist.
-3. Add focused automated tests for CMS validation, team archive transitions, media-reference protection, and authenticated admin workflows; continue accessibility and responsive-layout checks.
+3. Add focused automated tests for CMS validation, manual and automatic team archive workflows, founder media references, media deletion protection, and authenticated admin workflows; continue accessibility and responsive-layout checks.
 4. Consider future publishing drafts/scheduling, richer image derivatives and orphan cleanup, and expanded member or department dashboards after the core hosted workflows are verified.
 
 ## Project history

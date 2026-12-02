@@ -1397,14 +1397,13 @@ export function AdminContentManager() {
                           }`}
                         >
                           <div className="relative h-28 bg-slate-900">
-                            <Image unoptimized fill sizes="25vw" src={photo.image} alt={photo.title} className="object-cover" />
+                            <Image unoptimized fill sizes="25vw" src={photo.image} alt="" className="object-cover" />
                             {isCover ? (
                               <span className="absolute left-2 top-2 rounded-full bg-slate-950/80 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#ffcf82]">
                                 Album cover
                               </span>
                             ) : null}
                           </div>
-                          <span className="block truncate px-3 py-2 text-xs font-medium text-slate-200">{photo.title}</span>
                         </button>
                       );
                     })}
